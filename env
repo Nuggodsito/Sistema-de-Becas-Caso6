@@ -1,0 +1,5 @@
+DATABASE_URL=postgresql://postgres.xncyewdhsrqxmzquoxeb:becas125456@aws-0-us-east-2.pooler.supabase.com:5432/postgres
+SECRET_KEY=replace-with-a-long-random-secret
+TOKEN_TTL_SECONDS=3600
+FRONTEND_ORIGIN=http://localhost:5001
+UPLOAD_FOLDER=uploads
