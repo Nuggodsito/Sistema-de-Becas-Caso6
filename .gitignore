@@ -1,2 +1,11 @@
-env
 .env
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+instance/
+uploads/
+results/
+log.html
+report.html
+output.xml

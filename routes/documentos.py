@@ -1,0 +1,74 @@
+from pathlib import Path
+from uuid import uuid4
+
+from flask import Blueprint, current_app, jsonify, request
+from werkzeug.utils import secure_filename
+
+from api import document_json, error, require_auth
+from extensions import db
+from models import Documento, Estudiante, TipoDocumento
+
+bp = Blueprint("documentos", __name__)
+ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg"}
+
+
+@bp.get("/tipos-documento")
+@require_auth
+def tipos():
+    return jsonify([{"id": t.id, "nombre": t.nombre} for t in db.session.query(TipoDocumento).order_by(TipoDocumento.nombre).all()])
+
+
+@bp.post("/documentos")
+@require_auth
+def crear():
+    upload = request.files.get("archivo")
+    student_id = request.form.get("estudiante_id", type=int)
+    type_id = request.form.get("tipo_documento_id", type=int)
+    if not upload or not upload.filename:
+        return error("Se requiere un archivo en el campo 'archivo'.", 400)
+    filename = secure_filename(upload.filename)
+    if not filename or "." not in filename or filename.rsplit(".", 1)[1].lower() not in ALLOWED_EXTENSIONS:
+        return error("Formato no permitido. Usa PDF, PNG, JPG o JPEG.", 400)
+    if student_id is None or type_id is None:
+        return error("estudiante_id y tipo_documento_id son requeridos como enteros.", 400)
+    if not db.session.get(Estudiante, student_id):
+        return error("Estudiante no encontrado.", 404)
+    if not db.session.get(TipoDocumento, type_id):
+        return error("Tipo de documento no encontrado.", 400)
+    extension = filename.rsplit(".", 1)[1].lower()
+    stored_name = f"{uuid4().hex}.{extension}"
+    destination = Path(current_app.config["UPLOAD_FOLDER"]) / stored_name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    upload.save(destination)
+    doc = Documento(estudiante_id=student_id, tipo_documento_id=type_id, ruta_archivo=stored_name)
+    try:
+        db.session.add(doc)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        destination.unlink(missing_ok=True)
+        raise
+    return jsonify(document_json(doc)), 201
+
+
+@bp.patch("/documentos/<int:document_id>/estado")
+@require_auth
+def estado(document_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get("estado") != "verificado":
+        return error("estado debe ser 'verificado'.", 400)
+    doc = db.session.get(Documento, document_id)
+    if not doc:
+        return error("Documento no encontrado.", 404)
+    doc.estado = "verificado"
+    db.session.commit()
+    return jsonify(document_json(doc))
+
+
+@bp.get("/estudiantes/<int:student_id>/documentos")
+@require_auth
+def estudiante(student_id):
+    if not db.session.get(Estudiante, student_id):
+        return error("Estudiante no encontrado.", 404)
+    rows = db.session.query(Documento).filter_by(estudiante_id=student_id).order_by(Documento.id).all()
+    return jsonify([document_json(d) for d in rows])

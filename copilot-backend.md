@@ -1,196 +1,106 @@
-# Sistema de Becas IFARHU — Backend (API REST)
+# Sistema de Becas IFARHU — Backend
 
-## Contexto del proyecto
+## Qué es el proyecto
 
-Proyecto académico (curso de Tópicos, metodología Scrum) que construye un sistema de gestión de becas para IFARHU (Instituto para la Formación y Aprovechamiento de Recursos Humanos), basado en la Ley 40 de 2010. El sistema resuelve un problema real de errores en pagos y duplicidad de datos de estudiantes becados.
+Backend académico para gestionar estudiantes becados, becas, pagos y documentos del sistema de becas de IFARHU. Forma parte de un proyecto de curso desarrollado con metodología Scrum. El frontend se encuentra en un proyecto separado y consume esta API por HTTP.
 
-Este repositorio es **solo el backend**. El frontend (Flask + Jinja templates) vive en un repositorio/carpeta separado y consumirá esta API por HTTP. No generes vistas HTML ni sirvas archivos estáticos desde aquí.
+Este repositorio contiene únicamente la API REST. No renderiza páginas HTML ni sirve el frontend.
 
-## Stack técnico
+## Estado actual
 
-- **Python 3.11+** con **Flask** para la API REST.
-- **SQLAlchemy** + **psycopg2-binary** para el acceso a base de datos.
-- **PostgreSQL** alojado en **Supabase** (mira el test de coneccion y el .env).
-- **python-dotenv** para cargar variables de entorno desde `.env`.
-- **Flask-CORS** para permitir peticiones del frontend (origen distinto).
-- **Werkzeug security** (`generate_password_hash` / `check_password_hash`) para el hash de contraseñas — no uses una librería de hashing distinta.
-- **Robot Framework** para pruebas automatizadas de la API.
-- **GitHub Actions** para correr las pruebas de Robot Framework en cada push/PR.
+- API implementada con Flask y patrón de factory en `app.py`.
+- Modelos SQLAlchemy mapeados a las tablas existentes en Supabase. La aplicación no crea ni migra las tablas de Supabase.
+- Rutas implementadas para autenticación, estudiantes, universidades, becas, pagos y documentos.
+- Respuestas JSON y validación de las entradas. Las rutas, salvo login y salud, requieren un token Bearer firmado.
+- Los documentos PDF e imágenes se guardan en disco local, con límite de 10 MB. La ruta que se guarda en la base es una referencia interna; no existe todavía una ruta HTTP para descargar los archivos.
+- Guía de integración del frontend disponible en `GUIA_API.md`.
+- Suite Robot Framework en `tests/robot/api.robot`: 7 pruebas pasaron en la ejecución local contra SQLite aislado.
+- La conectividad a Supabase fue verificada mediante una consulta `SELECT 1`. La suite Robot aún no se ha ejecutado contra el esquema remoto.
+- Hay un workflow en `.github/workflows/tests.yml`. Su ejecución en GitHub y el acceso a sus secrets todavía deben verificarse.
 
-## Variables de entorno
+## Tecnologías
 
-El proyecto ya tiene un `.env` (no versionado) con:
-```
-DATABASE_URL=postgresql://postgres:PASSWORD@db.xxxxxxxxxxxx.supabase.co:5432/postgres
-SECRET_KEY=<clave para sesiones/tokens>
-```
-Genera un `.env.example` con las mismas claves sin valores reales, y asegúrate de que `.env` esté en `.gitignore`.
+- Python 3.11 o posterior
+- Flask, Flask-SQLAlchemy, SQLAlchemy y psycopg2-binary
+- PostgreSQL en Supabase
+- python-dotenv y Flask-CORS
+- Werkzeug para verificar hashes de contraseña
+- itsdangerous para firmar los tokens Bearer
+- Robot Framework y RequestsLibrary para pruebas de API
+- GitHub Actions para automatización
 
-## Esquema de base de datos (ya existe en Supabase, no lo recrees — genera los modelos SQLAlchemy que coincidan exactamente con esto)
+## Estructura
 
-```sql
-CREATE TABLE universidades (
-    id SERIAL PRIMARY KEY,
-    nombre VARCHAR(150) NOT NULL,
-    tipo VARCHAR(10) NOT NULL CHECK (tipo IN ('publica', 'privada'))
-);
-
-CREATE TABLE estudiantes (
-    id SERIAL PRIMARY KEY,
-    cedula VARCHAR(20) NOT NULL UNIQUE,
-    nombre VARCHAR(100) NOT NULL,
-    apellido VARCHAR(100) NOT NULL,
-    universidad_id INTEGER REFERENCES universidades(id),
-    correo VARCHAR(150),
-    telefono VARCHAR(20),
-    fecha_registro TIMESTAMP NOT NULL DEFAULT now()
-);
-
-CREATE TABLE administradores (
-    id SERIAL PRIMARY KEY,
-    usuario VARCHAR(50) NOT NULL UNIQUE,
-    contrasena_hash VARCHAR(255) NOT NULL,
-    nombre_completo VARCHAR(150),
-    fecha_creacion TIMESTAMP NOT NULL DEFAULT now()
-);
-
-CREATE TABLE tipos_beca (
-    id SERIAL PRIMARY KEY,
-    nombre VARCHAR(100) NOT NULL
-);
-
-CREATE TABLE becas (
-    id SERIAL PRIMARY KEY,
-    estudiante_id INTEGER NOT NULL REFERENCES estudiantes(id),
-    tipo_beca_id INTEGER NOT NULL REFERENCES tipos_beca(id),
-    fecha_otorgamiento DATE NOT NULL,
-    estado VARCHAR(10) NOT NULL DEFAULT 'activa' CHECK (estado IN ('activa', 'inactiva'))
-);
-
-CREATE TABLE pagos (
-    id SERIAL PRIMARY KEY,
-    beca_id INTEGER NOT NULL REFERENCES becas(id),
-    monto DECIMAL(10,2) NOT NULL,
-    fecha_pago DATE NOT NULL,
-    estado VARCHAR(10) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'pagado'))
-);
-
-CREATE TABLE tipos_documento (
-    id SERIAL PRIMARY KEY,
-    nombre VARCHAR(100) NOT NULL
-);
-
-CREATE TABLE documentos (
-    id SERIAL PRIMARY KEY,
-    estudiante_id INTEGER NOT NULL REFERENCES estudiantes(id),
-    tipo_documento_id INTEGER NOT NULL REFERENCES tipos_documento(id),
-    ruta_archivo VARCHAR(255) NOT NULL,
-    fecha_carga TIMESTAMP NOT NULL DEFAULT now(),
-    estado VARCHAR(15) NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'verificado'))
-);
+```text
+app.py                    Factory e inicialización de la API
+api.py                    Validación común, serialización y autenticación
+config.py                 Variables de entorno y configuración
+extensions.py             Extensiones Flask
+models/                   Modelos SQLAlchemy
+routes/                   Blueprints de autenticación y recursos
+tests/robot/              Suite de pruebas HTTP con Robot Framework
+tests/prepare_robot_db.py Fixture local SQLite para pruebas aisladas
+GUIA_API.md               Contrato y ejemplos para el frontend
+.env.example              Plantilla de variables de entorno
+.github/workflows/        Automatización CI
 ```
 
-## Estructura de carpetas esperada
+## Configuración y ejecución
 
-```
-backend/
-├── app.py                  # factory de la app Flask, registra blueprints
-├── config.py                # carga DATABASE_URL, SECRET_KEY desde .env
-├── extensions.py            # instancia de SQLAlchemy, CORS
-├── models/
-│   ├── universidad.py
-│   ├── estudiante.py
-│   ├── administrador.py
-│   ├── tipo_beca.py
-│   ├── beca.py
-│   ├── pago.py
-│   ├── tipo_documento.py
-│   └── documento.py
-├── routes/
-│   ├── auth.py
-│   ├── estudiantes.py
-│   ├── universidades.py
-│   ├── becas.py
-│   ├── pagos.py
-│   └── documentos.py
-├── requirements.txt
-├── .env.example
-├── .gitignore
-├── tests/
-│   └── robot/               # suites de Robot Framework
-└── .github/
-    └── workflows/
-        └── tests.yml         # workflow de GitHub Actions
+La configuración local se lee de `.env`. Las variables necesarias son:
+
+```dotenv
+DATABASE_URL=postgresql://usuario:clave@host:5432/base
+SECRET_KEY=una-clave-larga-y-aleatoria
+TOKEN_TTL_SECONDS=3600
+FRONTEND_ORIGIN=http://localhost:5001
+UPLOAD_FOLDER=uploads
 ```
 
-## Endpoints a implementar (mapeados a las historias de usuario)
+Instalar dependencias y ejecutar Flask:
 
-### Auth (Épica 5)
-- `POST /auth/login` — recibe `usuario` y `contrasena`, valida contra `administradores.contrasena_hash` con `check_password_hash`, retorna token de sesión (JWT simple o sesión Flask, lo que sea más sencillo de implementar). Rechaza credenciales inválidas con 401.
+```powershell
+python -m pip install -r requirements.txt
+python -m flask --app app run --debug
+```
 
-### Estudiantes (Épica 1)
-- `POST /estudiantes` — crea estudiante (`cedula`, `nombre`, `apellido`, `universidad_id`, `correo`, `telefono`). **Antes de insertar, verifica si la cédula ya existe** y responde `409 Conflict` con un mensaje claro si es así (HU-1.2.1, HU-1.2.2).
-- `GET /estudiantes` — lista todos los estudiantes (para el listado del frontend).
-- `GET /estudiantes/<id>` — detalle de un estudiante.
+La API escucha por defecto en `http://localhost:5000`. `GET /health` comprueba que el proceso está activo.
 
-### Universidades (soporte a HU-1.1.2)
-- `GET /universidades` — lista para poblar el select del formulario de registro.
+## Recursos de la API implementados
 
-### Becas (Épica 2)
-- `GET /tipos-beca` — lista de tipos de beca disponibles.
-- `POST /becas` — asigna una beca a un estudiante existente (`estudiante_id`, `tipo_beca_id`, `fecha_otorgamiento`). Verifica que el estudiante exista antes de crear.
-- `PATCH /becas/<id>/estado` — cambia `estado` a `activa` o `inactiva` (HU-2.2.1).
-- `GET /estudiantes/<id>/becas` — becas de un estudiante.
+Todas las rutas siguientes —excepto login y salud— requieren `Authorization: Bearer <token>`.
 
-### Pagos (Épica 3)
-- `POST /pagos` — registra un pago (`beca_id`, `monto`, `fecha_pago`). **Debe fallar con 400 si `beca_id` no existe** (HU-3.1.2).
-- `PATCH /pagos/<id>/estado` — cambia `estado` a `pendiente` o `pagado`.
-- `GET /estudiantes/<id>/pagos` — historial de pagos de un estudiante, recorriendo sus becas (HU-3.2.1).
+| Recurso | Rutas |
+| --- | --- |
+| Autenticación | `POST /auth/login` |
+| Estudiantes | `POST /estudiantes`, `GET /estudiantes`, `GET /estudiantes/<id>` |
+| Universidades | `GET /universidades` |
+| Becas | `GET /tipos-beca`, `POST /becas`, `PATCH /becas/<id>/estado`, `GET /estudiantes/<id>/becas` |
+| Pagos | `POST /pagos`, `PATCH /pagos/<id>/estado`, `GET /estudiantes/<id>/pagos` |
+| Documentos | `GET /tipos-documento`, `POST /documentos`, `PATCH /documentos/<id>/estado`, `GET /estudiantes/<id>/documentos` |
+| Salud | `GET /health` |
 
-### Documentos (Épica 4)
-- `GET /tipos-documento` — lista de tipos de documento.
-- `POST /documentos` — sube un archivo (PDF/imagen) asociado a un estudiante y un tipo de documento; guarda el archivo en disco o storage y registra la ruta en `ruta_archivo`. `estado` queda en `pendiente` por defecto (HU-4.2.1).
-- `PATCH /documentos/<id>/estado` — cambia `estado` a `verificado` (HU-4.2.2).
-- `GET /estudiantes/<id>/documentos` — documentos de un estudiante.
+Los errores de API se devuelven como JSON, por ejemplo `{"error":"mensaje"}`. La guía `GUIA_API.md` contiene ejemplos completos de solicitudes y respuestas.
 
-## Requisitos no funcionales (Épica 5, Feature 5.2)
+## Base de datos
 
-- Usa siempre el ORM de SQLAlchemy (consultas parametrizadas) — nunca construyas SQL con f-strings o concatenación, para prevenir inyección SQL.
-- Valida en cada endpoint que los campos requeridos existan y tengan el tipo/formato correcto antes de tocar la base de datos; responde `400 Bad Request` con un mensaje descriptivo si falla la validación.
-- Todas las respuestas deben ser JSON, incluidos los errores: `{"error": "mensaje"}`.
-- HTTPS se resuelve en el hosting/despliegue, no en el código — no lo implementes en Flask.
+Supabase contiene las tablas `universidades`, `estudiantes`, `administradores`, `tipos_beca`, `becas`, `pagos`, `tipos_documento` y `documentos`. Las columnas y relaciones están descritas en los modelos de `models/`. El backend utiliza el ORM y no incluye SQL interpolado ni inicialización automática del esquema remoto.
 
-## Pruebas con Robot Framework
+Los administradores deben existir previamente en `administradores`; `contrasena_hash` debe haberse generado con `werkzeug.security.generate_password_hash`.
 
-Genera una suite básica en `tests/robot/` que cubra al menos:
-- Login exitoso y fallido.
-- Registro de estudiante exitoso.
-- Registro de estudiante con cédula duplicada (debe responder 409).
-- Registro de pago sin beca asociada (debe responder 400).
+## Pruebas
 
-Usa la librería `RequestsLibrary` de Robot Framework para golpear la API corriendo localmente. La URL base debe leerse de una variable de entorno o de un archivo de variables, no hardcodeada.
+La suite Robot cubre login válido e inválido, autorización, alta y duplicidad de estudiante, pagos con beca inexistente, flujo de beca/pago y carga/verificación de documento.
 
-## GitHub Actions
+Para probar localmente sin escribir en Supabase, el fixture crea una base SQLite aislada. Se documentan los comandos y variables en la sección “Suite Robot local aislada” de `GUIA_API.md`. La URL base de las pruebas se configura con `API_BASE_URL`.
 
-Genera `.github/workflows/tests.yml` que, en cada push y pull request:
-1. Instale Python y las dependencias de `requirements.txt`.
-2. Instale `robotframework` y `robotframework-requests`.
-3. Levante la app Flask en background (o contra la base de Supabase usando el secret `DATABASE_URL`).
-4. Corra las suites de `tests/robot/`.
-5. Falle el workflow si alguna prueba falla.
+## Variables de CI
 
-La variable `DATABASE_URL` debe leerse desde `secrets.DATABASE_URL` (ya configurado en el repositorio), nunca escrita en el YAML.
+El workflow instala las dependencias, arranca Flask y ejecuta Robot Framework. La configuración actual usa `DATABASE_URL` desde `secrets.DATABASE_URL`, y requiere credenciales de administrador disponibles en `ROBOT_ADMIN_USER` y `ROBOT_ADMIN_PASSWORD`. Los catálogos de tipos de beca y documentos deben tener registros para los flujos de integración que los consumen.
 
-## Entregable adicional: guía de consumo de la API para el equipo de frontend
+## Pendientes conocidos
 
-Además del código, genera un archivo **`GUIA_API.md`** en la raíz del proyecto, pensado para que el equipo de frontend (o sus asistentes de IA) sepan cómo consumir la API sin tener que leer el código del backend. Debe incluir, por cada endpoint de la lista de arriba:
-
-- Método HTTP y ruta completa.
-- Descripción breve de qué hace.
-- Parámetros de ruta y query (si aplica).
-- Ejemplo de cuerpo de la petición (JSON) cuando aplique.
-- Ejemplo de respuesta exitosa (JSON) con su código de estado.
-- Posibles respuestas de error con su código de estado y estructura (ej. `409` por cédula duplicada, `400` por beca inexistente, `401` por login inválido).
-- Una sección inicial explicando la URL base de la API en desarrollo (ej. `http://localhost:5000`) y cómo se envía el token de autenticación (header, cookie de sesión, etc., según lo que implementes en `/auth/login`).
-
-Este archivo es el que el equipo de frontend le va a pasar directamente a su asistente de IA para que sepa cómo integrar los formularios y listados contra esta API, así que debe ser autocontenido y no asumir que quien lo lee vio el código.
+- Validar el workflow en GitHub Actions y confirmar que están configurados los secrets requeridos.
+- Ejecutar una prueba de integración controlada contra el esquema real de Supabase.
+- Definir almacenamiento persistente y acceso de descarga para documentos antes de desplegar en un entorno efímero.
+- Revisar configuración de producción, como servidor WSGI y almacenamiento de secretos, antes del despliegue.

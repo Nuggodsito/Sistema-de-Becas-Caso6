@@ -1,0 +1,36 @@
+name: API Robot tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  robot:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SECRET_KEY: ${{ secrets.SECRET_KEY || 'ci-only-secret-change-this-value' }}
+      FRONTEND_ORIGIN: http://localhost:5001
+      ROBOT_ADMIN_USER: ${{ secrets.ROBOT_ADMIN_USER }}
+      ROBOT_ADMIN_PASSWORD: ${{ secrets.ROBOT_ADMIN_PASSWORD }}
+      API_BASE_URL: http://localhost:5000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt robotframework robotframework-requests
+      - name: Start Flask API
+        run: |
+          python -m flask --app app run --host 127.0.0.1 --port 5000 > flask.log 2>&1 &
+          for attempt in {1..30}; do
+            if curl --fail http://127.0.0.1:5000/health; then exit 0; fi
+            sleep 2
+          done
+          cat flask.log
+          exit 1
+      - name: Run Robot Framework
+        run: python -m robot tests/robot/

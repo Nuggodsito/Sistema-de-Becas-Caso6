@@ -1,0 +1,13 @@
+from extensions import db
+
+
+class Documento(db.Model):
+    __tablename__ = "documentos"
+    id = db.Column(db.Integer, primary_key=True)
+    estudiante_id = db.Column(db.Integer, db.ForeignKey("estudiantes.id"), nullable=False)
+    tipo_documento_id = db.Column(db.Integer, db.ForeignKey("tipos_documento.id"), nullable=False)
+    ruta_archivo = db.Column(db.String(255), nullable=False)
+    fecha_carga = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    estado = db.Column(db.String(15), nullable=False, server_default="pendiente")
+    estudiante = db.relationship("Estudiante", back_populates="documentos")
+    tipo_documento = db.relationship("TipoDocumento")

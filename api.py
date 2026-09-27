@@ -1,0 +1,71 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from functools import wraps
+
+from flask import jsonify, request, current_app
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+
+
+def error(message, status):
+    return jsonify(error=message), status
+
+
+def body():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
+def parse_date(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def signed_serializer():
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="admin-api-token")
+
+
+def issue_token(admin):
+    return signed_serializer().dumps({"admin_id": admin.id, "usuario": admin.usuario})
+
+
+def require_auth(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer "):
+            return error("Se requiere un token Bearer válido.", 401)
+        try:
+            signed_serializer().loads(header[7:], max_age=current_app.config["TOKEN_TTL_SECONDS"])
+        except (BadSignature, SignatureExpired):
+            return error("Token inválido o expirado.", 401)
+        return fn(*args, **kwargs)
+    return wrapped
+
+
+def iso(value):
+    return value.isoformat() if value is not None else None
+
+
+def student_json(s):
+    return {"id": s.id, "cedula": s.cedula, "nombre": s.nombre, "apellido": s.apellido,
+            "universidad_id": s.universidad_id, "universidad": s.universidad.nombre if s.universidad else None,
+            "correo": s.correo, "telefono": s.telefono, "fecha_registro": iso(s.fecha_registro)}
+
+
+def scholarship_json(b):
+    return {"id": b.id, "estudiante_id": b.estudiante_id, "tipo_beca_id": b.tipo_beca_id,
+            "tipo_beca": b.tipo_beca.nombre, "fecha_otorgamiento": iso(b.fecha_otorgamiento), "estado": b.estado}
+
+
+def payment_json(p):
+    return {"id": p.id, "beca_id": p.beca_id, "monto": str(p.monto), "fecha_pago": iso(p.fecha_pago), "estado": p.estado}
+
+
+def document_json(d):
+    return {"id": d.id, "estudiante_id": d.estudiante_id, "tipo_documento_id": d.tipo_documento_id,
+            "tipo_documento": d.tipo_documento.nombre, "ruta_archivo": d.ruta_archivo,
+            "fecha_carga": iso(d.fecha_carga), "estado": d.estado}
