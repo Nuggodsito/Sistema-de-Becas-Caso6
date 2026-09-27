@@ -20,7 +20,7 @@ def create_app(config_object=Config):
 
     db.init_app(app)
     CORS(app, resources={r"/*": {"origins": app.config["FRONTEND_ORIGIN"]}},
-         allow_headers=["Content-Type", "Authorization"], methods=["GET", "POST", "PATCH", "OPTIONS"])
+         allow_headers=["Content-Type", "Authorization"], methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
     for blueprint in (auth_bp, estudiantes_bp, becas_bp, pagos_bp, documentos_bp):
         app.register_blueprint(blueprint)
 
