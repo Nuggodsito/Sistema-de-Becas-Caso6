@@ -54,4 +54,4 @@ def detalle(student_id):
 @bp.get("/universidades")
 @require_auth
 def universidades():
-    return jsonify([{"id": u.id, "nombre": u.nombre, "tipo": u.tipo} for u in db.session.query(Universidad).order_by(Universidad.nombre).all()])
+    return jsonify([{"id": u.id, "nombre": u.nombre, "tipo": u.tipo, "nivel": u.nivel} for u in db.session.query(Universidad).order_by(Universidad.nombre).all()])
