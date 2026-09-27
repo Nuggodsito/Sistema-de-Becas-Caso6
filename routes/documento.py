@@ -10,6 +10,7 @@ from models import Documento, Estudiante, TipoDocumento
 
 bp = Blueprint("documentos", __name__)
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg"}
+MAX_FILE_SIZE = 10 * 1024 * 1024
 
 
 @bp.get("/tipos-documento")
@@ -29,13 +30,27 @@ def crear():
     filename = secure_filename(upload.filename)
     if not filename or "." not in filename or filename.rsplit(".", 1)[1].lower() not in ALLOWED_EXTENSIONS:
         return error("Formato no permitido. Usa PDF, PNG, JPG o JPEG.", 400)
+    extension = filename.rsplit(".", 1)[1].lower()
+    upload.stream.seek(0, 2)
+    file_size = upload.stream.tell()
+    upload.stream.seek(0)
+    if file_size > MAX_FILE_SIZE:
+        return error("El archivo supera el límite de 10 MB.", 413)
+    signature = upload.stream.read(8)
+    upload.stream.seek(0)
+    valid_signature = (
+        extension == "pdf" and signature.startswith(b"%PDF-")
+        or extension == "png" and signature.startswith(b"\x89PNG\r\n\x1a\n")
+        or extension in {"jpg", "jpeg"} and signature.startswith(b"\xff\xd8\xff")
+    )
+    if not valid_signature:
+        return error("El contenido del archivo no coincide con su extensión.", 400)
     if student_id is None or type_id is None:
         return error("estudiante_id y tipo_documento_id son requeridos como enteros.", 400)
     if not db.session.get(Estudiante, student_id):
         return error("Estudiante no encontrado.", 404)
     if not db.session.get(TipoDocumento, type_id):
         return error("Tipo de documento no encontrado.", 400)
-    extension = filename.rsplit(".", 1)[1].lower()
     stored_name = f"{uuid4().hex}.{extension}"
     destination = Path(current_app.config["UPLOAD_FOLDER"]) / stored_name
     destination.parent.mkdir(parents=True, exist_ok=True)

@@ -50,10 +50,33 @@ def iso(value):
     return value.isoformat() if value is not None else None
 
 
-def student_json(s):
-    return {"id": s.id, "cedula": s.cedula, "nombre": s.nombre, "apellido": s.apellido,
-            "universidad_id": s.universidad_id, "universidad": s.universidad.nombre if s.universidad else None,
-            "correo": s.correo, "telefono": s.telefono, "fecha_registro": iso(s.fecha_registro)}
+def student_json(s, include_profile=False):
+    result = {"id": s.id, "cedula": s.cedula, "nombre": s.nombre, "apellido": s.apellido,
+              "universidad_id": s.universidad_id, "universidad": s.universidad.nombre if s.universidad else None,
+              "centro_educativo": s.centro_educativo, "correo": s.correo,
+              "telefono": s.telefono, "fecha_registro": iso(s.fecha_registro)}
+    if include_profile:
+        result.update({
+            "fecha_nacimiento": iso(s.fecha_nacimiento), "sexo": s.sexo,
+            "tipo_identificacion": s.tipo_identificacion, "nacionalidad": s.nacionalidad,
+            "pais_origen": s.pais_origen,
+            "es_extranjero": s.es_extranjero, "anios_residencia": s.anios_residencia,
+            "representante_nombre": s.representante_nombre,
+            "representante_cedula": s.representante_cedula,
+            "representante_parentesco": s.representante_parentesco,
+            "representante_telefono": s.representante_telefono,
+            "tipo_centro": s.tipo_centro,
+            "nivel_educativo": s.nivel_educativo, "programa_solicitado": s.programa_solicitado,
+            "carrera": s.carrera, "tipo_carrera": s.tipo_carrera,
+            "promedio_academico": str(s.promedio_academico) if s.promedio_academico is not None else None,
+            "indice_academico": str(s.indice_academico) if s.indice_academico is not None else None,
+            "ingreso_familiar": str(s.ingreso_familiar) if s.ingreso_familiar is not None else None,
+            "personas_hogar": s.personas_hogar, "tiene_discapacidad": s.tiene_discapacidad,
+            "detalle_discapacidad": s.detalle_discapacidad, "banco": s.banco,
+            "tipo_cuenta_bancaria": s.tipo_cuenta_bancaria,
+            "numero_cuenta": s.numero_cuenta, "titular_cuenta": s.titular_cuenta,
+        })
+    return result
 
 
 def scholarship_json(b):

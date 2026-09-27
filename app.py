@@ -7,7 +7,7 @@ from routes.auth import bp as auth_bp
 from routes.estudiantes import bp as estudiantes_bp
 from routes.becas import bp as becas_bp
 from routes.pagos import bp as pagos_bp
-from routes.documentos import bp as documentos_bp
+from routes.documento import bp as documentos_bp
 
 
 def create_app(config_object=Config):

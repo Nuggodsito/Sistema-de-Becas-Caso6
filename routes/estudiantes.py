@@ -1,7 +1,10 @@
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
 from flask import Blueprint, jsonify
 from sqlalchemy.exc import IntegrityError
 
-from api import body, error, require_auth, student_json
+from api import body, error, parse_date, require_auth, student_json
 from extensions import db
 from models import Estudiante, Universidad
 
@@ -20,6 +23,93 @@ def crear():
     for field, limit in (("correo", 150), ("telefono", 20)):
         if data.get(field) is not None and (not isinstance(data[field], str) or len(data[field]) > limit):
             return error(f"{field} debe ser texto de máximo {limit} caracteres.", 400)
+
+    text_limits = {
+        "sexo": 20, "tipo_identificacion": 30, "nacionalidad": 60, "pais_origen": 60,
+        "representante_nombre": 150, "representante_cedula": 20,
+        "representante_parentesco": 60, "representante_telefono": 20,
+        "centro_educativo": 200, "tipo_centro": 20, "nivel_educativo": 30,
+        "programa_solicitado": 40, "carrera": 150, "tipo_carrera": 30,
+        "detalle_discapacidad": 500, "banco": 100, "tipo_cuenta_bancaria": 30,
+        "numero_cuenta": 50, "titular_cuenta": 150,
+    }
+    optional_text = {}
+    for field, limit in text_limits.items():
+        value = data.get(field)
+        if value is not None and (not isinstance(value, str) or len(value.strip()) > limit):
+            return error(f"{field} debe ser texto de máximo {limit} caracteres.", 400)
+        optional_text[field] = value.strip() or None if isinstance(value, str) else None
+
+    date_of_birth = None
+    if data.get("fecha_nacimiento") is not None:
+        date_of_birth = parse_date(data.get("fecha_nacimiento"))
+        if date_of_birth is None or date_of_birth > date.today():
+            return error("fecha_nacimiento debe ser una fecha válida que no esté en el futuro.", 400)
+
+    allowed_values = {
+        "sexo": {"femenino", "masculino", "otro", "no_indica"},
+        "tipo_identificacion": {"cedula_juvenil", "certificado_nacimiento", "cedula", "pasaporte"},
+        "tipo_centro": {"publica", "privada"},
+        "nivel_educativo": {"primaria", "premedia", "media", "tecnico", "licenciatura", "maestria", "doctorado"},
+        "programa_solicitado": {"concurso_general", "pase_u", "socioeconomico", "discapacidad", "otro"},
+        "tipo_carrera": {"primer_ingreso", "continuacion"},
+        "tipo_cuenta_bancaria": {"ahorro", "corriente", "tarjeta", "otro"},
+    }
+    for field, choices in allowed_values.items():
+        value = optional_text[field]
+        if value is not None and value not in choices:
+            return error(f"{field} no tiene un valor permitido.", 400)
+
+    for field in ("es_extranjero", "tiene_discapacidad"):
+        if field in data and type(data[field]) is not bool:
+            return error(f"{field} debe ser verdadero o falso.", 400)
+
+    integer_fields = {"anios_residencia": (0, 120), "personas_hogar": (1, 50)}
+    integer_values = {}
+    for field, (minimum, maximum) in integer_fields.items():
+        value = data.get(field)
+        if value is None or value == "":
+            integer_values[field] = None
+        elif type(value) is not int or not minimum <= value <= maximum:
+            return error(f"{field} debe ser un entero entre {minimum} y {maximum}.", 400)
+        else:
+            integer_values[field] = value
+
+    decimal_values = {}
+    for field, maximum in (("promedio_academico", Decimal("5")),
+                           ("indice_academico", Decimal("3")),
+                           ("ingreso_familiar", Decimal("999999999.99"))):
+        value = data.get(field)
+        if value is None or value == "":
+            decimal_values[field] = None
+            continue
+        try:
+            number = Decimal(str(value))
+            if (not number.is_finite() or number < 0 or number > maximum
+                    or number.as_tuple().exponent < -2):
+                raise InvalidOperation
+        except (InvalidOperation, ValueError, TypeError):
+            return error(f"{field} debe ser un número válido con máximo dos decimales.", 400)
+        decimal_values[field] = number
+
+    level = optional_text["nivel_educativo"]
+    if level in {"primaria", "premedia", "media", "tecnico"} and decimal_values["promedio_academico"] is None:
+        return error("promedio_academico es requerido para el nivel educativo seleccionado.", 400)
+    if level in {"licenciatura", "maestria", "doctorado"} and decimal_values["indice_academico"] is None:
+        return error("indice_academico es requerido para el nivel educativo seleccionado.", 400)
+    if data.get("es_extranjero") is True and integer_values["anios_residencia"] is None:
+        return error("anios_residencia es requerido para estudiantes extranjeros.", 400)
+    if data.get("es_extranjero") is True and not optional_text["pais_origen"]:
+        return error("pais_origen es requerido para estudiantes extranjeros.", 400)
+
+    if date_of_birth is not None:
+        today = date.today()
+        age = today.year - date_of_birth.year - ((today.month, today.day) < (date_of_birth.month, date_of_birth.day))
+        if age < 18 and not all(optional_text[field] for field in (
+            "representante_nombre", "representante_cedula", "representante_parentesco", "representante_telefono"
+        )):
+            return error("Para estudiantes menores de edad se requieren los datos del representante legal.", 400)
+
     uid = data.get("universidad_id")
     if uid is not None and (type(uid) is not int or not db.session.get(Universidad, uid)):
         return error("universidad_id debe corresponder a una universidad existente.", 400)
@@ -27,7 +117,10 @@ def crear():
     if db.session.query(Estudiante.id).filter_by(cedula=cedula).first():
         return error("Ya existe un estudiante con esa cédula.", 409)
     student = Estudiante(cedula=cedula, nombre=data["nombre"].strip(), apellido=data["apellido"].strip(),
-                         universidad_id=uid, correo=data.get("correo"), telefono=data.get("telefono"))
+                         universidad_id=uid, correo=data.get("correo"), telefono=data.get("telefono"),
+                         fecha_nacimiento=date_of_birth, es_extranjero=data.get("es_extranjero", False),
+                         tiene_discapacidad=data.get("tiene_discapacidad", False), **optional_text,
+                         **integer_values, **decimal_values)
     try:
         db.session.add(student)
         db.session.commit()
@@ -48,10 +141,10 @@ def listar():
 @require_auth
 def detalle(student_id):
     s = db.session.get(Estudiante, student_id)
-    return (jsonify(student_json(s)), 200) if s else error("Estudiante no encontrado.", 404)
+    return (jsonify(student_json(s, include_profile=True)), 200) if s else error("Estudiante no encontrado.", 404)
 
 
 @bp.get("/universidades")
 @require_auth
 def universidades():
-    return jsonify([{"id": u.id, "nombre": u.nombre, "tipo": u.tipo, "nivel": u.nivel} for u in db.session.query(Universidad).order_by(Universidad.nombre).all()])
+    return jsonify([{"id": u.id, "nombre": u.nombre, "tipo": u.tipo} for u in db.session.query(Universidad).order_by(Universidad.nombre).all()])

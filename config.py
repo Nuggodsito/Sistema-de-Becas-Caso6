@@ -13,5 +13,6 @@ class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "")
     TOKEN_TTL_SECONDS = int(os.getenv("TOKEN_TTL_SECONDS", "3600"))
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", str(BASE_DIR / "uploads"))
-    MAX_CONTENT_LENGTH = 10 * 1024 * 1024
-    FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5001")
+    # Allow a 10 MB file plus the multipart/form-data envelope.
+    MAX_CONTENT_LENGTH = 11 * 1024 * 1024
+    FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:8000")
