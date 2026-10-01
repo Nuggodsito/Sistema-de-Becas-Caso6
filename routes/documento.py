@@ -46,7 +46,6 @@ def safe_upload_path(filename):
 
 
 @bp.get("/tipos-documento")
-@require_auth
 def tipos():
     return jsonify([{"id": t.id, "nombre": t.nombre} for t in db.session.query(TipoDocumento).order_by(TipoDocumento.nombre).all()])
 

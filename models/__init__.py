@@ -6,5 +6,7 @@ from .beca import Beca
 from .pago import Pago
 from .tipo_documento import TipoDocumento
 from .documento import Documento
+from .cuenta_estudiante import CuentaEstudiante
+from .solicitud_beca import SolicitudBeca
 
-__all__ = ["Universidad", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento"]
+__all__ = ["Universidad", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca"]

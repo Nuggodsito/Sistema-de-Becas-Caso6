@@ -222,3 +222,17 @@ python -m robot tests/robot/
 El fixture rechaza URLs que no sean SQLite con `robot-test` en la ruta. Así `db.create_all()` solo crea tablas en la base aislada de pruebas.
 
 Para ejecutar el workflow de GitHub Actions, configura los secrets `DATABASE_URL`, `ROBOT_ADMIN_USER` y `ROBOT_ADMIN_PASSWORD`. La cuenta de administrador debe existir previamente en esa base. `SECRET_KEY` puede configurarse como secret propio; si no, el workflow usa una clave exclusiva para CI.
+
+## Portal estudiantil y solicitudes
+
+Antes de desplegar esta versión, ejecuta `migrations/20260927_student_application.sql` (si aún no fue ejecutada) y después `migrations/20260930_student_portal.sql` en PostgreSQL/Supabase.
+
+- `POST /auth/registro-estudiante`: crea una cuenta; si ya existe la ficha, cédula y correo deben coincidir para vincularla.
+- `POST /auth/login`: acepta usuario administrativo o correo estudiantil; devuelve `rol` (`admin` o `student`).
+- `GET /estudiante/perfil` y `GET /estudiante/solicitudes`: requieren token de estudiante.
+- `POST /estudiante/solicitudes`: crea un borrador. Solo permite otra solicitud si la última fue rechazada.
+- `POST /estudiante/solicitudes/{id}/documentos`: adjunta documentos al borrador de la sesión.
+- `POST /estudiante/solicitudes/{id}/enviar`: revisa los documentos obligatorios y envía el expediente.
+- `GET /solicitudes` y `PATCH /solicitudes/{id}`: consulta y revisa solicitudes como administrador.
+
+Cada solicitud se conserva en `solicitudes_beca` como historial independiente.

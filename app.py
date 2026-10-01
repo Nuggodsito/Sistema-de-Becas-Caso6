@@ -8,6 +8,7 @@ from routes.estudiantes import bp as estudiantes_bp
 from routes.becas import bp as becas_bp
 from routes.pagos import bp as pagos_bp
 from routes.documento import bp as documentos_bp
+from routes.solicitudes import bp as solicitudes_bp
 
 
 def create_app(config_object=Config):
@@ -19,9 +20,14 @@ def create_app(config_object=Config):
         raise RuntimeError("Falta SECRET_KEY en el entorno o en .env")
 
     db.init_app(app)
-    CORS(app, resources={r"/*": {"origins": app.config["FRONTEND_ORIGIN"]}},
+    allowed_origins = {
+        app.config["FRONTEND_ORIGIN"],
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    }
+    CORS(app, resources={r"/*": {"origins": list(allowed_origins)}},
          allow_headers=["Content-Type", "Authorization"], methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
-    for blueprint in (auth_bp, estudiantes_bp, becas_bp, pagos_bp, documentos_bp):
+    for blueprint in (auth_bp, estudiantes_bp, becas_bp, pagos_bp, documentos_bp, solicitudes_bp):
         app.register_blueprint(blueprint)
 
     @app.get("/health")

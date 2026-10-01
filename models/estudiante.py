@@ -41,3 +41,5 @@ class Estudiante(db.Model):
     universidad = db.relationship("Universidad")
     becas = db.relationship("Beca", back_populates="estudiante")
     documentos = db.relationship("Documento", back_populates="estudiante")
+    cuenta = db.relationship("CuentaEstudiante", back_populates="estudiante", uselist=False, cascade="all, delete-orphan")
+    solicitudes = db.relationship("SolicitudBeca", back_populates="estudiante", cascade="all, delete-orphan")

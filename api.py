@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
-from flask import jsonify, request, current_app
+from flask import jsonify, request, current_app, g
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 
@@ -28,22 +28,39 @@ def signed_serializer():
     return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="admin-api-token")
 
 
-def issue_token(admin):
-    return signed_serializer().dumps({"admin_id": admin.id, "usuario": admin.usuario})
+def issue_token(user, role="admin"):
+    if role == "admin":
+        return signed_serializer().dumps({"role": role, "admin_id": user.id, "usuario": user.usuario})
+    return signed_serializer().dumps({"role": role, "student_id": user.estudiante_id, "correo": user.correo})
+
+
+def _require_role(role):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapped(*args, **kwargs):
+            header = request.headers.get("Authorization", "")
+            if not header.startswith("Bearer "):
+                return error("Se requiere un token Bearer válido.", 401)
+            try:
+                claims = signed_serializer().loads(header[7:], max_age=current_app.config["TOKEN_TTL_SECONDS"])
+            except (BadSignature, SignatureExpired):
+                return error("Token inválido o expirado.", 401)
+            # Tokens anteriores al portal solo contenían admin_id.
+            actual_role = claims.get("role", "admin" if claims.get("admin_id") else None)
+            if actual_role != role:
+                return error("No tienes permisos para realizar esta acción.", 403)
+            g.auth_claims = claims
+            return fn(*args, **kwargs)
+        return wrapped
+    return decorator
 
 
 def require_auth(fn):
-    @wraps(fn)
-    def wrapped(*args, **kwargs):
-        header = request.headers.get("Authorization", "")
-        if not header.startswith("Bearer "):
-            return error("Se requiere un token Bearer válido.", 401)
-        try:
-            signed_serializer().loads(header[7:], max_age=current_app.config["TOKEN_TTL_SECONDS"])
-        except (BadSignature, SignatureExpired):
-            return error("Token inválido o expirado.", 401)
-        return fn(*args, **kwargs)
-    return wrapped
+    return _require_role("admin")(fn)
+
+
+def require_student(fn):
+    return _require_role("student")(fn)
 
 
 def iso(value):

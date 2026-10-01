@@ -1,7 +1,9 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
+import re
 
 from flask import Blueprint, jsonify
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from api import body, error, parse_date, require_auth, student_json
@@ -22,9 +24,16 @@ TEXT_LIMITS = {
 ALLOWED_VALUES = {
     "sexo": {"femenino", "masculino", "otro", "no_indica"},
     "tipo_identificacion": {"cedula_juvenil", "certificado_nacimiento", "cedula", "pasaporte"},
+    "nacionalidad": {"panamena", "extranjera"},
     "tipo_centro": {"publica", "privada"},
     "nivel_educativo": {"primaria", "premedia", "media", "tecnico", "licenciatura", "maestria", "doctorado"},
-    "programa_solicitado": {"concurso_general", "pase_u", "socioeconomico", "discapacidad", "otro"},
+    "programa_solicitado": {
+        "concurso_general", "pase_u", "socioeconomico", "discapacidad", "otro",
+        "concurso_primaria", "concurso_premedia_media", "concurso_primer_ingreso",
+        "concurso_continuacion", "concurso_postgrado", "puesto_distinguido", "exoneracion",
+        "deporte", "bellas_artes", "cultura", "vulnerabilidad", "corregimiento",
+        "trabajo_infantil", "internacional", "servidores_publicos",
+    },
     "tipo_carrera": {"primer_ingreso", "continuacion"},
     "tipo_cuenta_bancaria": {"ahorro", "corriente", "tarjeta", "otro"},
 }
@@ -34,6 +43,21 @@ DECIMAL_FIELDS = {
     "indice_academico": Decimal("3"),
     "ingreso_familiar": Decimal("999999999.99"),
 }
+PANAMA_ID_TYPES = {"cedula", "cedula_juvenil"}
+SOCIOECONOMIC_PROGRAMS = {"socioeconomico", "vulnerabilidad", "corregimiento", "trabajo_infantil"}
+
+
+def valid_panama_id(value):
+    if not re.fullmatch(r"\d+(?:-\d+){0,2}", value):
+        return False
+    groups = value.split("-")
+    return (len(value.replace("-", "")) == 8
+            and (len(groups) == 1 or (len(groups) == 3 and len(groups[0]) <= 2
+                                      and len(groups[1]) <= 4 and len(groups[2]) <= 6)))
+
+
+def valid_person_name(value):
+    return bool(re.fullmatch(r"[^\W\d_]+(?:[ '\u2019.-][^\W\d_]+)*", value, re.UNICODE))
 
 
 def validate_student_payload(data, exclude_student_id=None):
@@ -45,10 +69,31 @@ def validate_student_payload(data, exclude_student_id=None):
         if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
             return None, error(f"{field} es requerido y debe ser texto de máximo {limit} caracteres.", 400)
 
-    for field, limit in (("correo", 150), ("telefono", 20)):
-        value = data.get(field)
-        if value is not None and (not isinstance(value, str) or len(value) > limit):
-            return None, error(f"{field} debe ser texto de máximo {limit} caracteres.", 400)
+    required_fields = (
+        "correo", "telefono", "fecha_nacimiento", "sexo", "tipo_identificacion", "nacionalidad",
+        "nivel_educativo", "programa_solicitado", "centro_educativo", "tipo_centro",
+    )
+    if any(not isinstance(data.get(field), str) or not data[field].strip() for field in required_fields):
+        return None, error("Complete todos los campos obligatorios de identidad y datos académicos.", 400)
+    for field in ("nombre", "apellido"):
+        if not valid_person_name(data[field].strip()):
+            return None, error(f"{field} solo puede contener letras, espacios, apóstrofes y guiones.", 400)
+
+    identification_type = data["tipo_identificacion"].strip()
+    identification = data["cedula"].strip()
+    if identification_type in PANAMA_ID_TYPES:
+        if not valid_panama_id(identification):
+            return None, error("La cédula debe tener 8 dígitos; puede usar guiones, por ejemplo 8-123-1234.", 400)
+    elif len(identification) > 20 or not re.fullmatch(r"[^\W_]+(?:[./-][^\W_]+)*", identification, re.UNICODE):
+        return None, error("El número de pasaporte o certificado debe tener entre 3 y 20 letras, números o separadores válidos.", 400)
+
+    correo = data["correo"].strip().lower()
+    if len(correo) > 150 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", correo):
+        return None, error("Ingrese un correo electrónico válido.", 400)
+    telefono_input = data["telefono"].strip()
+    if not re.fullmatch(r"(?:\d{8}|\d{4}[- ]\d{4})", telefono_input):
+        return None, error("El teléfono debe tener exactamente 8 dígitos.", 400)
+    telefono = re.sub(r"[-\s]", "", telefono_input)
 
     optional_text = {}
     for field, limit in TEXT_LIMITS.items():
@@ -62,6 +107,8 @@ def validate_student_payload(data, exclude_student_id=None):
         if value is not None and value not in choices:
             return None, error(f"{field} no tiene un valor permitido.", 400)
 
+    if "tiene_discapacidad" not in data:
+        return None, error("Indique si el estudiante tiene una discapacidad.", 400)
     booleans = {}
     for field in ("es_extranjero", "tiene_discapacidad"):
         value = data.get(field, False)
@@ -100,10 +147,35 @@ def validate_student_payload(data, exclude_student_id=None):
         decimals[field] = number
 
     level = optional_text["nivel_educativo"]
+    program = optional_text["programa_solicitado"]
+    allowed_levels = {
+        "concurso_primaria": {"primaria"},
+        "concurso_premedia_media": {"premedia", "media"},
+        "concurso_primer_ingreso": {"licenciatura"},
+        "concurso_continuacion": {"licenciatura"},
+        "concurso_postgrado": {"maestria", "doctorado"},
+        "pase_u": {"primaria", "premedia", "media"},
+    }.get(program)
+    if allowed_levels and level not in allowed_levels:
+        return None, error("El nivel educativo no corresponde al programa de beca seleccionado.", 400)
+    if program == "exoneracion" and optional_text["tipo_centro"] != "privada":
+        return None, error("El programa de exoneración corresponde a centros educativos privados.", 400)
+    if level == "licenciatura" and not all(optional_text[field] for field in ("carrera", "tipo_carrera")):
+        return None, error("Para licenciatura indique la carrera y si es de primer ingreso o continuación.", 400)
+    if booleans["tiene_discapacidad"] and not optional_text["detalle_discapacidad"]:
+        return None, error("Describa la discapacidad indicada.", 400)
+    if program == "discapacidad" and not booleans["tiene_discapacidad"]:
+        return None, error("El programa de discapacidad requiere indicar que el estudiante tiene una discapacidad.", 400)
+    if program in SOCIOECONOMIC_PROGRAMS and (
+        data.get("ingreso_familiar") in (None, "") or data.get("personas_hogar") in (None, "")
+    ):
+        return None, error("Para este programa indique el ingreso familiar y la cantidad de personas del hogar.", 400)
     if level in {"primaria", "premedia", "media", "tecnico"} and decimals["promedio_academico"] is None:
         return None, error("promedio_academico es requerido para el nivel educativo seleccionado.", 400)
     if level in {"licenciatura", "maestria", "doctorado"} and decimals["indice_academico"] is None:
         return None, error("indice_academico es requerido para el nivel educativo seleccionado.", 400)
+    if booleans["es_extranjero"] != (optional_text["nacionalidad"] == "extranjera"):
+        return None, error("La nacionalidad y el estatus de estudiante extranjero deben coincidir.", 400)
     if booleans["es_extranjero"] and integers["anios_residencia"] is None:
         return None, error("anios_residencia es requerido para estudiantes extranjeros.", 400)
     if booleans["es_extranjero"] and not optional_text["pais_origen"]:
@@ -112,10 +184,17 @@ def validate_student_payload(data, exclude_student_id=None):
     if date_of_birth is not None:
         today = date.today()
         age = today.year - date_of_birth.year - ((today.month, today.day) < (date_of_birth.month, date_of_birth.day))
-        if age < 18 and not all(optional_text[field] for field in (
-            "representante_nombre", "representante_cedula", "representante_parentesco", "representante_telefono"
-        )):
-            return None, error("Para estudiantes menores de edad se requieren los datos del representante legal.", 400)
+        if age < 18:
+            if not all(optional_text[field] for field in (
+                "representante_nombre", "representante_cedula", "representante_parentesco", "representante_telefono"
+            )):
+                return None, error("Para estudiantes menores de edad se requieren los datos del representante legal.", 400)
+            if not valid_person_name(optional_text["representante_nombre"]):
+                return None, error("El nombre del representante solo puede contener letras, espacios, apóstrofes y guiones.", 400)
+            if not valid_panama_id(optional_text["representante_cedula"]):
+                return None, error("La cédula del representante debe tener 8 dígitos.", 400)
+            if not re.fullmatch(r"(?:\d{8}|\d{4}[- ]\d{4})", optional_text["representante_telefono"]):
+                return None, error("El teléfono del representante debe tener exactamente 8 dígitos.", 400)
 
     university_id = data.get("universidad_id")
     if university_id in (None, ""):
@@ -124,7 +203,10 @@ def validate_student_payload(data, exclude_student_id=None):
         return None, error("universidad_id debe corresponder a un centro educativo existente.", 400)
 
     cedula = data["cedula"].strip()
-    duplicate_query = db.session.query(Estudiante.id).filter_by(cedula=cedula)
+    duplicate_query = db.session.query(Estudiante.id).filter(
+        func.replace(Estudiante.cedula, "-", "") == cedula.replace("-", "")
+        if identification_type in PANAMA_ID_TYPES else Estudiante.cedula == cedula
+    )
     if exclude_student_id is not None:
         duplicate_query = duplicate_query.filter(Estudiante.id != exclude_student_id)
     if duplicate_query.first():
@@ -134,8 +216,8 @@ def validate_student_payload(data, exclude_student_id=None):
         "cedula": cedula,
         "nombre": data["nombre"].strip(),
         "apellido": data["apellido"].strip(),
-        "correo": data.get("correo").strip() or None if isinstance(data.get("correo"), str) else None,
-        "telefono": data.get("telefono").strip() or None if isinstance(data.get("telefono"), str) else None,
+        "correo": correo,
+        "telefono": telefono,
         "universidad_id": university_id,
         "fecha_nacimiento": date_of_birth,
         **optional_text,
@@ -196,7 +278,6 @@ def detalle(student_id):
 
 
 @bp.get("/universidades")
-@require_auth
 def universidades():
     return jsonify([{"id": u.id, "nombre": u.nombre, "tipo": u.tipo}
                     for u in db.session.query(Universidad).order_by(Universidad.nombre).all()])
