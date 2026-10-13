@@ -71,7 +71,8 @@ def student_json(s, include_profile=False):
     result = {"id": s.id, "cedula": s.cedula, "nombre": s.nombre, "apellido": s.apellido,
               "universidad_id": s.universidad_id, "universidad": s.universidad.nombre if s.universidad else None,
               "centro_educativo": s.centro_educativo, "correo": s.correo,
-              "telefono": s.telefono, "fecha_registro": iso(s.fecha_registro)}
+              "telefono": s.telefono, "provincia": s.provincia,
+              "fecha_registro": iso(s.fecha_registro)}
     if include_profile:
         result.update({
             "fecha_nacimiento": iso(s.fecha_nacimiento), "sexo": s.sexo,
@@ -82,6 +83,7 @@ def student_json(s, include_profile=False):
             "representante_cedula": s.representante_cedula,
             "representante_parentesco": s.representante_parentesco,
             "representante_telefono": s.representante_telefono,
+            "provincia": s.provincia,
             "tipo_centro": s.tipo_centro,
             "nivel_educativo": s.nivel_educativo, "programa_solicitado": s.programa_solicitado,
             "carrera": s.carrera, "tipo_carrera": s.tipo_carrera,

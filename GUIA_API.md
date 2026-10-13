@@ -14,12 +14,13 @@ Ejemplo de error: `{"error":"Credenciales inválidas."}`. Para llamadas desde el
 - Cuerpos JSON usan `Content-Type: application/json`, salvo la carga de documentos, que usa `multipart/form-data`.
 - Las listas devuelven arreglos JSON, incluso cuando no hay elementos (`[]`).
 - Los identificadores relacionados deben existir. Los campos opcionales omitidos se guardan como `null`.
+- Los formularios completos de estudiante requieren `provincia` con uno de los códigos de provincia panameña. El campo es opcional al guardar borradores parciales.
 
 ## Autenticación
 
 ### `POST /auth/login`
 
-Valida a un administrador por usuario o a un estudiante por correo. El frontend puede enviar el identificador en `usuario`.
+Valida a un administrador por usuario o por correo guardado en `administradores.correo`, y a un estudiante por correo. El frontend envía el identificador en `usuario`.
 
 Petición:
 
@@ -30,10 +31,10 @@ Petición:
 Respuesta `200`:
 
 ```json
-{"token":"<token-firmado>","token_type":"Bearer","expires_in":3600,"rol":"admin","usuario":{"id":1,"usuario":"admin","nombre_completo":"Nombre Admin"}}
+{"token":"<token-firmado>","token_type":"Bearer","expires_in":3600,"rol":"admin","usuario":{"id":1,"usuario":"admin","correo":"admin@example.com","nombre_completo":"Nombre Admin"}}
 ```
 
-Para una cuenta estudiantil, `rol` es `student` y `usuario` contiene `id`, `nombre`, `apellido` y `correo`.
+Para una cuenta estudiantil, `rol` es `student` y `usuario` contiene `id`, `nombre`, `apellido` y `correo`. La columna de correo administrativo se agrega con `migrations/20261013_student_province_admin_email.sql`; después de aplicarla, completa los correos administrativos para habilitar el inicio de sesión por correo.
 
 Errores: `400` si falta usuario/contrasena o no son texto; `401` si las credenciales son inválidas (`{"error":"Credenciales inválidas."}`).
 
@@ -232,12 +233,13 @@ Antes de desplegar, aplica una sola vez las migraciones PostgreSQL en este orden
 1. `migrations/20260927_student_application.sql` (si aún no fue ejecutada).
 2. `migrations/20260930_student_portal.sql` (si aún no fue ejecutada).
 3. `migrations/20261013_application_constraints.sql`.
+4. `migrations/20261013_student_province_admin_email.sql`.
 
 La última migración comprueba primero que no existan estudiantes con más de una beca activa ni con más de una solicitud cuyo estado no sea `rechazada`. Si encuentra duplicados, falla con un mensaje explícito y no elimina ni cambia datos; resuelve esos casos manualmente antes de volver a aplicarla. Crea índices únicos parciales sobre `becas(estudiante_id)` y `solicitudes_beca(estudiante_id)`.
 
 - `POST /auth/registro-estudiante`: crea una cuenta; si ya existe la ficha, cédula y correo deben coincidir para vincularla.
-- `POST /auth/login`: acepta usuario administrativo o correo estudiantil; devuelve `rol` (`admin` o `student`).
-- `GET /estudiante/perfil`: requiere token de estudiante; devuelve los datos del perfil y `beca_activa`.
+- `POST /auth/login`: acepta usuario o correo administrativo registrado, o correo estudiantil; devuelve `rol` (`admin` o `student`).
+- `GET /estudiante/perfil`: requiere token de estudiante; devuelve los datos del perfil, incluida la provincia de residencia, y `beca_activa`.
 - `GET /estudiante/solicitudes`: devuelve solo las solicitudes del estudiante autenticado, más reciente primero e incluye borradores e historial.
 - `POST /estudiante/solicitudes`: valida el formulario completo y crea una solicitud en estado `borrador`; después se pueden adjuntar archivos y enviar explícitamente.
 - `POST /estudiante/solicitudes/borradores`: guarda un borrador parcial; `estudiante.programa_solicitado` debe ser un programa válido.

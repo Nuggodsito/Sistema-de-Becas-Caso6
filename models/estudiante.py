@@ -10,6 +10,7 @@ class Estudiante(db.Model):
     universidad_id = db.Column(db.Integer, db.ForeignKey("centros_educativos.id"))
     correo = db.Column(db.String(150))
     telefono = db.Column(db.String(20))
+    provincia = db.Column(db.String(30))
     fecha_nacimiento = db.Column(db.Date)
     sexo = db.Column(db.String(20))
     tipo_identificacion = db.Column(db.String(30))

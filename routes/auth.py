@@ -32,9 +32,14 @@ def login():
         return error("Se requieren usuario o correo y contrasena como texto.", 400)
     identifier = identifier.strip()
     admin = db.session.query(Administrador).filter_by(usuario=identifier).first()
+    if not admin and "@" in identifier:
+        admin = db.session.query(Administrador).filter(
+            func.lower(Administrador.correo) == identifier.lower()
+        ).first()
     if admin and check_password_hash(admin.contrasena_hash, password):
         return jsonify(token=issue_token(admin), token_type="Bearer", expires_in=current_app.config["TOKEN_TTL_SECONDS"],
                        rol="admin", usuario={"id": admin.id, "usuario": admin.usuario,
+                                             "correo": admin.correo,
                                              "nombre_completo": admin.nombre_completo}), 200
     account = db.session.query(CuentaEstudiante).filter_by(correo=identifier.lower()).first()
     if account and check_password_hash(account.contrasena_hash, password):

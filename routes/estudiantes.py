@@ -14,6 +14,7 @@ bp = Blueprint("estudiantes", __name__)
 
 TEXT_LIMITS = {
     "sexo": 20, "tipo_identificacion": 30, "nacionalidad": 60, "pais_origen": 60,
+    "provincia": 30,
     "representante_nombre": 150, "representante_cedula": 20,
     "representante_parentesco": 60, "representante_telefono": 20,
     "centro_educativo": 200, "tipo_centro": 20, "nivel_educativo": 30,
@@ -23,6 +24,10 @@ TEXT_LIMITS = {
 }
 ALLOWED_VALUES = {
     "sexo": {"femenino", "masculino", "otro", "no_indica"},
+    "provincia": {
+        "bocas_del_toro", "cocle", "colon", "chiriqui", "darien", "herrera",
+        "los_santos", "panama", "panama_oeste", "veraguas",
+    },
     "tipo_identificacion": {"cedula_juvenil", "certificado_nacimiento", "cedula", "pasaporte"},
     "nacionalidad": {"panamena", "extranjera"},
     "tipo_centro": {"publica", "privada"},
@@ -72,7 +77,7 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
             return None, error(f"{field} es requerido y debe ser texto de máximo {limit} caracteres.", 400)
 
     required_fields = (
-        "correo", "telefono", "fecha_nacimiento", "sexo", "tipo_identificacion", "nacionalidad",
+        "correo", "telefono", "provincia", "fecha_nacimiento", "sexo", "tipo_identificacion", "nacionalidad",
         "nivel_educativo", "programa_solicitado", "centro_educativo", "tipo_centro",
     )
     if any(data.get(field) is not None and not isinstance(data.get(field), str)
