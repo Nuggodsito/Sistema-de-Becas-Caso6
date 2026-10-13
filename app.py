@@ -1,5 +1,6 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
+from sqlalchemy.exc import IntegrityError
 
 from config import Config
 from extensions import db
@@ -50,6 +51,11 @@ def create_app(config_object=Config):
     def internal_error(_error):
         db.session.rollback()
         return jsonify(error="Error interno del servidor."), 500
+
+    @app.errorhandler(IntegrityError)
+    def integrity_error(_error):
+        db.session.rollback()
+        return jsonify(error="La operación entra en conflicto con datos existentes."), 409
 
     return app
 

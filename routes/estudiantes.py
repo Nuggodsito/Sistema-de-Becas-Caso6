@@ -60,40 +60,52 @@ def valid_person_name(value):
     return bool(re.fullmatch(r"[^\W\d_]+(?:[ '\u2019.-][^\W\d_]+)*", value, re.UNICODE))
 
 
-def validate_student_payload(data, exclude_student_id=None):
+def validate_student_payload(data, exclude_student_id=None, require_complete=True):
     if not isinstance(data, dict) or not data:
         return None, error("El cuerpo debe ser un objeto JSON.", 400)
 
     for field, limit in (("cedula", 20), ("nombre", 100), ("apellido", 100)):
         value = data.get(field)
-        if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+        if (require_complete and (not isinstance(value, str) or not value.strip())
+                or value is not None and (not isinstance(value, str) or not value.strip()
+                                          or len(value.strip()) > limit)):
             return None, error(f"{field} es requerido y debe ser texto de máximo {limit} caracteres.", 400)
 
     required_fields = (
         "correo", "telefono", "fecha_nacimiento", "sexo", "tipo_identificacion", "nacionalidad",
         "nivel_educativo", "programa_solicitado", "centro_educativo", "tipo_centro",
     )
-    if any(not isinstance(data.get(field), str) or not data[field].strip() for field in required_fields):
+    if any(data.get(field) is not None and not isinstance(data.get(field), str)
+           for field in required_fields):
+        return None, error("Los campos de identidad y datos académicos deben ser texto.", 400)
+    if require_complete and any(not isinstance(data.get(field), str) or not data[field].strip()
+                                for field in required_fields):
         return None, error("Complete todos los campos obligatorios de identidad y datos académicos.", 400)
     for field in ("nombre", "apellido"):
-        if not valid_person_name(data[field].strip()):
+        if data.get(field) and not valid_person_name(data[field].strip()):
             return None, error(f"{field} solo puede contener letras, espacios, apóstrofes y guiones.", 400)
 
-    identification_type = data["tipo_identificacion"].strip()
-    identification = data["cedula"].strip()
-    if identification_type in PANAMA_ID_TYPES:
+    identification_type = data.get("tipo_identificacion")
+    identification_type = identification_type.strip() if isinstance(identification_type, str) else ""
+    identification = data.get("cedula") or ""
+    identification = identification.strip() if isinstance(identification, str) else identification
+    if identification_type in PANAMA_ID_TYPES and identification:
         if not valid_panama_id(identification):
             return None, error("La cédula debe tener 8 dígitos; puede usar guiones, por ejemplo 8-123-1234.", 400)
-    elif len(identification) > 20 or not re.fullmatch(r"[^\W_]+(?:[./-][^\W_]+)*", identification, re.UNICODE):
+    elif identification_type and identification and (
+        len(identification) > 20 or not re.fullmatch(r"[^\W_]+(?:[./-][^\W_]+)*", identification, re.UNICODE)
+    ):
         return None, error("El número de pasaporte o certificado debe tener entre 3 y 20 letras, números o separadores válidos.", 400)
 
-    correo = data["correo"].strip().lower()
-    if len(correo) > 150 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", correo):
+    correo = data.get("correo", "")
+    correo = correo.strip().lower() if isinstance(correo, str) else correo
+    if correo and (len(correo) > 150 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", correo)):
         return None, error("Ingrese un correo electrónico válido.", 400)
-    telefono_input = data["telefono"].strip()
-    if not re.fullmatch(r"(?:\d{8}|\d{4}[- ]\d{4})", telefono_input):
+    telefono_input = data.get("telefono", "")
+    telefono_input = telefono_input.strip() if isinstance(telefono_input, str) else telefono_input
+    if telefono_input and not re.fullmatch(r"(?:\d{8}|\d{4}[- ]\d{4})", telefono_input):
         return None, error("El teléfono debe tener exactamente 8 dígitos.", 400)
-    telefono = re.sub(r"[-\s]", "", telefono_input)
+    telefono = re.sub(r"[-\s]", "", telefono_input) if telefono_input else telefono_input
 
     optional_text = {}
     for field, limit in TEXT_LIMITS.items():
@@ -107,7 +119,7 @@ def validate_student_payload(data, exclude_student_id=None):
         if value is not None and value not in choices:
             return None, error(f"{field} no tiene un valor permitido.", 400)
 
-    if "tiene_discapacidad" not in data:
+    if require_complete and "tiene_discapacidad" not in data:
         return None, error("Indique si el estudiante tiene una discapacidad.", 400)
     booleans = {}
     for field in ("es_extranjero", "tiene_discapacidad"):
@@ -156,32 +168,34 @@ def validate_student_payload(data, exclude_student_id=None):
         "concurso_postgrado": {"maestria", "doctorado"},
         "pase_u": {"primaria", "premedia", "media"},
     }.get(program)
-    if allowed_levels and level not in allowed_levels:
+    if allowed_levels and level is not None and level not in allowed_levels:
         return None, error("El nivel educativo no corresponde al programa de beca seleccionado.", 400)
-    if program == "exoneracion" and optional_text["tipo_centro"] != "privada":
+    if (program == "exoneracion" and optional_text["tipo_centro"] is not None
+            and optional_text["tipo_centro"] != "privada"):
         return None, error("El programa de exoneración corresponde a centros educativos privados.", 400)
-    if level == "licenciatura" and not all(optional_text[field] for field in ("carrera", "tipo_carrera")):
+    if require_complete and level == "licenciatura" and not all(optional_text[field] for field in ("carrera", "tipo_carrera")):
         return None, error("Para licenciatura indique la carrera y si es de primer ingreso o continuación.", 400)
-    if booleans["tiene_discapacidad"] and not optional_text["detalle_discapacidad"]:
+    if require_complete and booleans["tiene_discapacidad"] and not optional_text["detalle_discapacidad"]:
         return None, error("Describa la discapacidad indicada.", 400)
-    if program == "discapacidad" and not booleans["tiene_discapacidad"]:
+    if require_complete and program == "discapacidad" and not booleans["tiene_discapacidad"]:
         return None, error("El programa de discapacidad requiere indicar que el estudiante tiene una discapacidad.", 400)
-    if program in SOCIOECONOMIC_PROGRAMS and (
+    if require_complete and program in SOCIOECONOMIC_PROGRAMS and (
         data.get("ingreso_familiar") in (None, "") or data.get("personas_hogar") in (None, "")
     ):
         return None, error("Para este programa indique el ingreso familiar y la cantidad de personas del hogar.", 400)
-    if level in {"primaria", "premedia", "media", "tecnico"} and decimals["promedio_academico"] is None:
+    if require_complete and level in {"primaria", "premedia", "media", "tecnico"} and decimals["promedio_academico"] is None:
         return None, error("promedio_academico es requerido para el nivel educativo seleccionado.", 400)
-    if level in {"licenciatura", "maestria", "doctorado"} and decimals["indice_academico"] is None:
+    if require_complete and level in {"licenciatura", "maestria", "doctorado"} and decimals["indice_academico"] is None:
         return None, error("indice_academico es requerido para el nivel educativo seleccionado.", 400)
-    if booleans["es_extranjero"] != (optional_text["nacionalidad"] == "extranjera"):
+    if (require_complete and booleans["es_extranjero"]
+            != (optional_text["nacionalidad"] == "extranjera")):
         return None, error("La nacionalidad y el estatus de estudiante extranjero deben coincidir.", 400)
-    if booleans["es_extranjero"] and integers["anios_residencia"] is None:
+    if require_complete and booleans["es_extranjero"] and integers["anios_residencia"] is None:
         return None, error("anios_residencia es requerido para estudiantes extranjeros.", 400)
-    if booleans["es_extranjero"] and not optional_text["pais_origen"]:
+    if require_complete and booleans["es_extranjero"] and not optional_text["pais_origen"]:
         return None, error("pais_origen es requerido para estudiantes extranjeros.", 400)
 
-    if date_of_birth is not None:
+    if require_complete and date_of_birth is not None:
         today = date.today()
         age = today.year - date_of_birth.year - ((today.month, today.day) < (date_of_birth.month, date_of_birth.day))
         if age < 18:
@@ -202,20 +216,25 @@ def validate_student_payload(data, exclude_student_id=None):
     elif type(university_id) is not int or not db.session.get(Universidad, university_id):
         return None, error("universidad_id debe corresponder a un centro educativo existente.", 400)
 
-    cedula = data["cedula"].strip()
-    duplicate_query = db.session.query(Estudiante.id).filter(
-        func.replace(Estudiante.cedula, "-", "") == cedula.replace("-", "")
-        if identification_type in PANAMA_ID_TYPES else Estudiante.cedula == cedula
-    )
+    cedula = identification
+    duplicate_query = db.session.query(Estudiante.id)
+    if cedula:
+        duplicate_query = duplicate_query.filter(
+            func.replace(Estudiante.cedula, "-", "") == cedula.replace("-", "")
+            if identification_type in PANAMA_ID_TYPES else Estudiante.cedula == cedula
+        )
+    else:
+        duplicate_query = None
     if exclude_student_id is not None:
-        duplicate_query = duplicate_query.filter(Estudiante.id != exclude_student_id)
-    if duplicate_query.first():
+        if duplicate_query is not None:
+            duplicate_query = duplicate_query.filter(Estudiante.id != exclude_student_id)
+    if duplicate_query is not None and duplicate_query.first():
         return None, error("Ya existe un estudiante con esa cédula.", 409)
 
     values = {
         "cedula": cedula,
-        "nombre": data["nombre"].strip(),
-        "apellido": data["apellido"].strip(),
+        "nombre": data.get("nombre").strip() if isinstance(data.get("nombre"), str) else data.get("nombre"),
+        "apellido": data.get("apellido").strip() if isinstance(data.get("apellido"), str) else data.get("apellido"),
         "correo": correo,
         "telefono": telefono,
         "universidad_id": university_id,

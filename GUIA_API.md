@@ -19,7 +19,7 @@ Ejemplo de error: `{"error":"Credenciales inválidas."}`. Para llamadas desde el
 
 ### `POST /auth/login`
 
-Valida un administrador registrado.
+Valida a un administrador por usuario o a un estudiante por correo. El frontend puede enviar el identificador en `usuario`.
 
 Petición:
 
@@ -30,8 +30,10 @@ Petición:
 Respuesta `200`:
 
 ```json
-{"token":"<token-firmado>","token_type":"Bearer","expires_in":3600,"administrador":{"id":1,"usuario":"admin","nombre_completo":"Nombre Admin"}}
+{"token":"<token-firmado>","token_type":"Bearer","expires_in":3600,"rol":"admin","usuario":{"id":1,"usuario":"admin","nombre_completo":"Nombre Admin"}}
 ```
+
+Para una cuenta estudiantil, `rol` es `student` y `usuario` contiene `id`, `nombre`, `apellido` y `correo`.
 
 Errores: `400` si falta usuario/contrasena o no son texto; `401` si las credenciales son inválidas (`{"error":"Credenciales inválidas."}`).
 
@@ -69,7 +71,7 @@ Lista opciones para formularios. Respuesta `200`:
 [{"id":1,"nombre":"Universidad Nacional","tipo":"publica"}]
 ```
 
-Error `401` sin token.
+No requiere token.
 
 ## Becas
 
@@ -143,7 +145,7 @@ Devuelve el historial de pagos del estudiante, ordenado del más reciente al má
 
 ### `GET /tipos-documento`
 
-Lista tipos disponibles. Respuesta `200`: `[ {"id":1,"nombre":"Identificación"} ]`. Error `401` sin token.
+Lista tipos disponibles. Respuesta `200`: `[ {"id":1,"nombre":"Identificación"} ]`. No requiere token.
 
 ### `POST /documentos`
 
@@ -225,14 +227,25 @@ Para ejecutar el workflow de GitHub Actions, configura los secrets `DATABASE_URL
 
 ## Portal estudiantil y solicitudes
 
-Antes de desplegar esta versión, ejecuta `migrations/20260927_student_application.sql` (si aún no fue ejecutada) y después `migrations/20260930_student_portal.sql` en PostgreSQL/Supabase.
+Antes de desplegar, aplica una sola vez las migraciones PostgreSQL en este orden:
+
+1. `migrations/20260927_student_application.sql` (si aún no fue ejecutada).
+2. `migrations/20260930_student_portal.sql` (si aún no fue ejecutada).
+3. `migrations/20261013_application_constraints.sql`.
+
+La última migración comprueba primero que no existan estudiantes con más de una beca activa ni con más de una solicitud cuyo estado no sea `rechazada`. Si encuentra duplicados, falla con un mensaje explícito y no elimina ni cambia datos; resuelve esos casos manualmente antes de volver a aplicarla. Crea índices únicos parciales sobre `becas(estudiante_id)` y `solicitudes_beca(estudiante_id)`.
 
 - `POST /auth/registro-estudiante`: crea una cuenta; si ya existe la ficha, cédula y correo deben coincidir para vincularla.
 - `POST /auth/login`: acepta usuario administrativo o correo estudiantil; devuelve `rol` (`admin` o `student`).
-- `GET /estudiante/perfil` y `GET /estudiante/solicitudes`: requieren token de estudiante.
-- `POST /estudiante/solicitudes`: crea un borrador. Solo permite otra solicitud si la última fue rechazada.
-- `POST /estudiante/solicitudes/{id}/documentos`: adjunta documentos al borrador de la sesión.
-- `POST /estudiante/solicitudes/{id}/enviar`: revisa los documentos obligatorios y envía el expediente.
-- `GET /solicitudes` y `PATCH /solicitudes/{id}`: consulta y revisa solicitudes como administrador.
+- `GET /estudiante/perfil`: requiere token de estudiante; devuelve los datos del perfil y `beca_activa`.
+- `GET /estudiante/solicitudes`: devuelve solo las solicitudes del estudiante autenticado, más reciente primero e incluye borradores e historial.
+- `POST /estudiante/solicitudes`: valida el formulario completo y crea una solicitud en estado `borrador`; después se pueden adjuntar archivos y enviar explícitamente.
+- `POST /estudiante/solicitudes/borradores`: guarda un borrador parcial; `estudiante.programa_solicitado` debe ser un programa válido.
+- `PUT /estudiante/solicitudes/{id}`: modifica solo borradores propios. El JSON contiene `estudiante` y booleano `parcial`; `true` permite guardar datos incompletos y `false` exige el formulario completo.
+- `POST /estudiante/solicitudes/{id}/documentos`: multipart/form-data con `tipo_documento_id` y `archivo`; solo acepta solicitudes propias en borrador. Los archivos permitidos son PDF, PNG, JPG y JPEG, hasta 10 MB.
+- `DELETE /estudiante/solicitudes/{id}/documentos/{documento_id}`: elimina un archivo solo si pertenece al borrador propio.
+- `POST /estudiante/solicitudes/{id}/enviar`: recibe `{}`; valida los campos del formulario y los documentos obligatorios del programa antes de pasar a `en_revision`. Los faltantes responden `400` con `{"error":"..."}`.
+- `GET /solicitudes`: devuelve todas las solicitudes, incluidos borradores, con los datos del estudiante y los documentos para el panel administrativo.
+- `PATCH /solicitudes/{id}`: requiere token de administrador; acepta `estado` y `observaciones_admin` y solo permite transiciones administrativas válidas.
 
-Cada solicitud se conserva en `solicitudes_beca` como historial independiente.
+Un estudiante puede tener como máximo una solicitud no rechazada, incluidos los borradores. Una solicitud rechazada permite crear otra. Una beca con estado `activa` bloquea la creación y el envío de solicitudes. Los índices únicos protegen en la base los límites de becas activas y solicitudes no rechazadas ante escrituras concurrentes. Los errores de conflicto se devuelven como HTTP `409` con JSON `{"error":"..."}`.

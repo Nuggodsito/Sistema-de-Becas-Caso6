@@ -1,4 +1,5 @@
 from flask import Blueprint, jsonify
+from sqlalchemy.exc import IntegrityError
 
 from api import body, error, parse_date, require_auth, scholarship_json
 from extensions import db
@@ -28,7 +29,11 @@ def crear():
         return error("Tipo de beca no encontrado.", 400)
     b = Beca(estudiante_id=data["estudiante_id"], tipo_beca_id=data["tipo_beca_id"], fecha_otorgamiento=awarded)
     db.session.add(b)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return error("El estudiante ya tiene una beca activa o los datos entran en conflicto.", 409)
     return jsonify(scholarship_json(b)), 201
 
 
@@ -42,7 +47,11 @@ def estado(beca_id):
     if not b:
         return error("Beca no encontrada.", 404)
     b.estado = data["estado"]
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return error("El estudiante ya tiene otra beca activa.", 409)
     return jsonify(scholarship_json(b))
 
 
