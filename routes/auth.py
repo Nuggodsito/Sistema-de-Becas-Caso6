@@ -42,6 +42,10 @@ def login():
                                              "correo": admin.correo,
                                              "nombre_completo": admin.nombre_completo}), 200
     account = db.session.query(CuentaEstudiante).filter_by(correo=identifier.lower()).first()
+    if not account and valid_panama_id(identifier):
+        account = db.session.query(CuentaEstudiante).join(Estudiante).filter(
+            func.replace(Estudiante.cedula, "-", "") == identifier.replace("-", "")
+        ).first()
     if account and check_password_hash(account.contrasena_hash, password):
         student = account.estudiante
         return jsonify(token=issue_token(account, "student"), token_type="Bearer",

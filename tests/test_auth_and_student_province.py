@@ -4,7 +4,7 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from extensions import db
-from models import Administrador
+from models import Administrador, CuentaEstudiante, Estudiante
 from routes.estudiantes import validate_student_payload
 
 
@@ -45,6 +45,31 @@ class AuthAndProvinceTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["rol"], "admin")
+
+    def test_student_can_log_in_with_email_or_cedula(self):
+        student = Estudiante(
+            cedula="8-123-1234",
+            nombre="Ana",
+            apellido="Prueba",
+            correo="ana@example.test",
+        )
+        db.session.add(student)
+        db.session.flush()
+        db.session.add(CuentaEstudiante(
+            estudiante_id=student.id,
+            correo="ana@example.test",
+            contrasena_hash=generate_password_hash("test-password"),
+        ))
+        db.session.commit()
+
+        for identifier in ("ana@example.test", "8-123-1234"):
+            with self.subTest(identifier=identifier):
+                response = self.client.post("/auth/login", json={
+                    "usuario": identifier,
+                    "contrasena": "test-password",
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json["rol"], "student")
 
     def test_student_province_must_be_a_supported_code(self):
         values, validation_error = validate_student_payload(
