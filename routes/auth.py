@@ -6,7 +6,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from api import body, error, issue_token
 from extensions import db
-from models import Administrador, CuentaEstudiante, Estudiante
+from models import Administrador, CentroAtencion, CuentaEstudiante, Estudiante
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -38,9 +38,14 @@ def login():
         ).first()
     if admin and check_password_hash(admin.contrasena_hash, password):
         return jsonify(token=issue_token(admin), token_type="Bearer", expires_in=current_app.config["TOKEN_TTL_SECONDS"],
-                       rol="admin", usuario={"id": admin.id, "usuario": admin.usuario,
+                       rol=f"admin_{admin.rol}", usuario={"id": admin.id, "usuario": admin.usuario,
                                              "correo": admin.correo,
-                                             "nombre_completo": admin.nombre_completo}), 200
+                                             "nombre_completo": admin.nombre_completo,
+                                             "admin_role": admin.rol,
+                                             "alcance": admin.alcance,
+                                             "centro_atencion_id": admin.centro_atencion_id,
+                                             "centro_atencion": admin.centro_atencion.nombre if admin.centro_atencion else None,
+                                             "provincia": admin.centro_atencion.provincia if admin.centro_atencion else None}), 200
     account = db.session.query(CuentaEstudiante).filter_by(correo=identifier.lower()).first()
     if not account and valid_panama_id(identifier):
         account = db.session.query(CuentaEstudiante).join(Estudiante).filter(
@@ -61,6 +66,12 @@ def registrar_cuenta_estudiante():
     required = ("cedula", "nombre", "apellido", "correo", "telefono", "contrasena")
     if not data or any(not isinstance(data.get(field), str) or not data[field].strip() for field in required):
         return error("Complete cédula, nombre, apellido, correo y contraseña.", 400)
+    center_id = data.get("centro_atencion_id")
+    if type(center_id) is not int:
+        return error("Seleccione el centro de atención que le corresponde.", 400)
+    center = db.session.get(CentroAtencion, center_id)
+    if not center or not center.activo:
+        return error("El centro de atención seleccionado no existe o está inactivo.", 400)
     cedula, correo = data["cedula"].strip(), data["correo"].strip().lower()
     password = data["contrasena"]
     if len(correo) > 150 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", correo):
@@ -87,10 +98,14 @@ def registrar_cuenta_estudiante():
             return error("La cédula existe, pero el correo no coincide con la ficha. Contacte al administrador para verificarla.", 409)
         if student.cuenta:
             return error("Esta ficha ya tiene una cuenta estudiantil.", 409)
+        if student.centro_atencion_id and student.centro_atencion_id != center.id:
+            return error("El centro de atención no coincide con la ficha existente. Contacte al administrador.", 409)
+        if not student.centro_atencion_id:
+            student.centro_atencion_id = center.id
     else:
         student = Estudiante(cedula=cedula, nombre=data["nombre"].strip(),
                              apellido=data["apellido"].strip(), correo=correo,
-                             telefono=telefono)
+                             telefono=telefono, centro_atencion_id=center.id)
         db.session.add(student)
         try:
             db.session.flush()

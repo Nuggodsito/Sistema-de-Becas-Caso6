@@ -14,7 +14,7 @@ Ejemplo de error: `{"error":"Credenciales inválidas."}`. Para llamadas desde el
 - Cuerpos JSON usan `Content-Type: application/json`, salvo la carga de documentos, que usa `multipart/form-data`.
 - Las listas devuelven arreglos JSON, incluso cuando no hay elementos (`[]`).
 - Los identificadores relacionados deben existir. Los campos opcionales omitidos se guardan como `null`.
-- Los formularios completos de estudiante requieren `provincia` con uno de los códigos de provincia panameña. El campo es opcional al guardar borradores parciales.
+- Los formularios completos de estudiante requieren `provincia` y `centro_atencion_id`; este último identifica la oficina IFARHU que atiende al estudiante. El centro es opcional solo al guardar borradores parciales.
 
 ## Autenticación
 
@@ -34,7 +34,7 @@ Respuesta `200`:
 {"token":"<token-firmado>","token_type":"Bearer","expires_in":3600,"rol":"admin","usuario":{"id":1,"usuario":"admin","correo":"admin@example.com","nombre_completo":"Nombre Admin"}}
 ```
 
-Para una cuenta estudiantil, `rol` es `student` y `usuario` contiene `id`, `nombre`, `apellido` y `correo`. La columna de correo administrativo se agrega con `migrations/20261013_student_province_admin_email.sql`; después de aplicarla, completa los correos administrativos para habilitar el inicio de sesión por correo.
+Para una cuenta estudiantil, `rol` es `student` y `usuario` contiene `id`, `nombre`, `apellido` y `correo`. Para administradores, `rol` es `admin_junior` o `admin_senior`, y `usuario` incluye el rol, alcance y centro asignado. La columna de correo administrativo se agrega con `migrations/20261013_student_province_admin_email.sql`; después de aplicarla, completa los correos administrativos para habilitar el inicio de sesión por correo.
 
 Errores: `400` si falta usuario/contrasena o no son texto; `401` si las credenciales son inválidas (`{"error":"Credenciales inválidas."}`).
 
@@ -234,20 +234,27 @@ Antes de desplegar, aplica una sola vez las migraciones PostgreSQL en este orden
 2. `migrations/20260930_student_portal.sql` (si aún no fue ejecutada).
 3. `migrations/20261013_application_constraints.sql`.
 4. `migrations/20261013_student_province_admin_email.sql`.
+5. `migrations/20261019_admin_roles_centros.sql`.
+6. `migrations/20261020_senior_assignment.sql`.
 
 La última migración comprueba primero que no existan estudiantes con más de una beca activa ni con más de una solicitud cuyo estado no sea `rechazada`. Si encuentra duplicados, falla con un mensaje explícito y no elimina ni cambia datos; resuelve esos casos manualmente antes de volver a aplicarla. Crea índices únicos parciales sobre `becas(estudiante_id)` y `solicitudes_beca(estudiante_id)`.
 
-- `POST /auth/registro-estudiante`: crea una cuenta; si ya existe la ficha, cédula y correo deben coincidir para vincularla.
-- `POST /auth/login`: acepta usuario o correo administrativo registrado, o correo estudiantil; devuelve `rol` (`admin` o `student`).
+- `GET /centros-atencion`: devuelve los centros IFARHU activos para los formularios de registro de cuentas y solicitudes.
+- `POST /auth/registro-estudiante`: crea una cuenta; requiere `centro_atencion_id`. Si ya existe la ficha, cédula, correo y centro deben coincidir para vincularla.
+- `POST /auth/login`: acepta usuario o correo administrativo registrado, o correo estudiantil; devuelve `rol` (`admin_junior`, `admin_senior` o `student`).
+- `GET /administradores` y `POST /administradores`: requieren Admin Senior. El registro requiere usuario, correo, nombre, contraseña de al menos 12 caracteres, rol (`junior`/`senior`), alcance (`centro`/`provincia`) y `centro_atencion_id`.
 - `GET /estudiante/perfil`: requiere token de estudiante; devuelve los datos del perfil, incluida la provincia de residencia, y `beca_activa`.
 - `GET /estudiante/solicitudes`: devuelve solo las solicitudes del estudiante autenticado, más reciente primero e incluye borradores e historial.
 - `POST /estudiante/solicitudes`: valida el formulario completo y crea una solicitud en estado `borrador`; después se pueden adjuntar archivos y enviar explícitamente.
 - `POST /estudiante/solicitudes/borradores`: guarda un borrador parcial; `estudiante.programa_solicitado` debe ser un programa válido.
-- `PUT /estudiante/solicitudes/{id}`: modifica solo borradores propios. El JSON contiene `estudiante` y booleano `parcial`; `true` permite guardar datos incompletos y `false` exige el formulario completo.
-- `POST /estudiante/solicitudes/{id}/documentos`: multipart/form-data con `tipo_documento_id` y `archivo`; solo acepta solicitudes propias en borrador. Los archivos permitidos son PDF, PNG, JPG y JPEG, hasta 10 MB.
-- `DELETE /estudiante/solicitudes/{id}/documentos/{documento_id}`: elimina un archivo solo si pertenece al borrador propio.
-- `POST /estudiante/solicitudes/{id}/enviar`: recibe `{}`; valida los campos del formulario y los documentos obligatorios del programa antes de pasar a `en_revision`. Los faltantes responden `400` con `{"error":"..."}`.
-- `GET /solicitudes`: devuelve todas las solicitudes, incluidos borradores, con los datos del estudiante y los documentos para el panel administrativo.
-- `PATCH /solicitudes/{id}`: requiere token de administrador; acepta `estado` y `observaciones_admin` y solo permite transiciones administrativas válidas.
+- `PUT /estudiante/solicitudes/{id}`: modifica borradores propios o solicitudes devueltas como `requiere_cambios`. El JSON contiene `estudiante` y booleano `parcial`; `true` permite guardar datos incompletos y `false` exige el formulario completo.
+- `POST /estudiante/solicitudes/{id}/documentos` y `DELETE /estudiante/solicitudes/{id}/documentos/{documento_id}`: permiten gestionar archivos en borradores propios o solicitudes devueltas para corrección.
+- `POST /estudiante/solicitudes/{id}/enviar`: recibe `{}`; valida los campos y documentos requeridos antes de pasar a `en_revision`.
+- `GET /solicitudes`: requiere administrador con centro asignado y devuelve solicitudes solo de su centro o provincia según su alcance.
+- `PATCH /solicitudes/{id}`: Junior puede mantener `en_revision`, marcar `requiere_cambios` o remitir como `pendiente_aprobacion`. Al remitir, el backend asigna la solicitud al Admin Senior elegible del centro o provincia con menos solicitudes pendientes. Si no hay Senior elegible, responde HTTP `409` con `no hay ningun administrador senior para esta region` y conserva el estado `en_revision`. Solo el Senior asignado puede aprobar o rechazarla; `GET /solicitudes` incluye `senior_asignado_id` y el objeto `senior_asignado`.
+- `PATCH /documentos/{id}/estado`: Junior puede marcar documentos como `verificado` solo dentro de su alcance.
+- `GET /documentos/{id}/archivo`: permite a los administradores abrir el archivo asociado a una solicitud de su alcance.
+
+La migración de roles incluye un `INSERT ... ON CONFLICT` idempotente para cargar los centros descritos en el catálogo entregado. La migración `20261020_senior_assignment.sql` agrega el campo de asignación del Senior y asigna las solicitudes que ya estén esperando aprobación, si existe un Senior elegible. Los registros anteriores de estudiantes y administradores no se asignan automáticamente: la residencia no basta para inferir qué oficina atiende al estudiante. Asigna los centros reales de las fichas existentes y registra al menos un Admin Senior por centro o provincia antes de remitir solicitudes.
 
 Un estudiante puede tener como máximo una solicitud no rechazada, incluidos los borradores. Una solicitud rechazada permite crear otra. Una beca con estado `activa` bloquea la creación y el envío de solicitudes. Los índices únicos protegen en la base los límites de becas activas y solicitudes no rechazadas ante escrituras concurrentes. Los errores de conflicto se devuelven como HTTP `409` con JSON `{"error":"..."}`.

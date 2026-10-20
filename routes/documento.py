@@ -1,10 +1,11 @@
+from mimetypes import guess_type
 from pathlib import Path
 from uuid import uuid4
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_file
 from werkzeug.utils import secure_filename
 
-from api import document_json, error, require_auth
+from api import admin_can_access_student, document_json, error, require_auth, require_admin_role
 from extensions import db
 from models import Documento, Estudiante, TipoDocumento
 
@@ -45,6 +46,10 @@ def safe_upload_path(filename):
     return path
 
 
+def student_in_admin_scope(student):
+    return student is not None and admin_can_access_student(student)
+
+
 @bp.get("/tipos-documento")
 def tipos():
     return jsonify([{"id": t.id, "nombre": t.nombre} for t in db.session.query(TipoDocumento).order_by(TipoDocumento.nombre).all()])
@@ -61,8 +66,11 @@ def crear():
         return upload_error
     if student_id is None or type_id is None:
         return error("estudiante_id y tipo_documento_id son requeridos como enteros.", 400)
-    if not db.session.get(Estudiante, student_id):
+    student = db.session.get(Estudiante, student_id)
+    if not student:
         return error("Estudiante no encontrado.", 404)
+    if not student_in_admin_scope(student):
+        return error("No tienes acceso a estudiantes de otro centro o provincia.", 403)
     if not db.session.get(TipoDocumento, type_id):
         return error("Tipo de documento no encontrado.", 400)
     stored_name = f"{uuid4().hex}.{extension}"
@@ -86,6 +94,8 @@ def reemplazar(document_id):
     doc = db.session.get(Documento, document_id)
     if not doc:
         return error("Documento no encontrado.", 404)
+    if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
+        return error("No tienes acceso a documentos de otro centro o provincia.", 403)
     upload = request.files.get("archivo")
     extension, upload_error = validate_upload(upload)
     if upload_error:
@@ -115,6 +125,8 @@ def eliminar(document_id):
     doc = db.session.get(Documento, document_id)
     if not doc:
         return error("Documento no encontrado.", 404)
+    if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
+        return error("No tienes acceso a documentos de otro centro o provincia.", 403)
     path = safe_upload_path(doc.ruta_archivo)
     if path is None:
         return error("La ruta del documento guardado no es válida.", 400)
@@ -125,7 +137,7 @@ def eliminar(document_id):
 
 
 @bp.patch("/documentos/<int:document_id>/estado")
-@require_auth
+@require_admin_role("junior")
 def estado(document_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or data.get("estado") != "verificado":
@@ -133,6 +145,8 @@ def estado(document_id):
     doc = db.session.get(Documento, document_id)
     if not doc:
         return error("Documento no encontrado.", 404)
+    if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
+        return error("No tienes acceso a documentos de otro centro o provincia.", 403)
     doc.estado = "verificado"
     db.session.commit()
     return jsonify(document_json(doc))
@@ -141,7 +155,27 @@ def estado(document_id):
 @bp.get("/estudiantes/<int:student_id>/documentos")
 @require_auth
 def estudiante(student_id):
-    if not db.session.get(Estudiante, student_id):
+    student = db.session.get(Estudiante, student_id)
+    if not student:
         return error("Estudiante no encontrado.", 404)
+    if not student_in_admin_scope(student):
+        return error("No tienes acceso a documentos de otro centro o provincia.", 403)
     rows = db.session.query(Documento).filter_by(estudiante_id=student_id).order_by(Documento.id).all()
     return jsonify([document_json(d) for d in rows])
+
+
+@bp.get("/documentos/<int:document_id>/archivo")
+@require_auth
+def archivo(document_id):
+    doc = db.session.get(Documento, document_id)
+    if not doc:
+        return error("Documento no encontrado.", 404)
+    if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
+        return error("No tienes acceso a documentos de otro centro o provincia.", 403)
+    path = safe_upload_path(doc.ruta_archivo)
+    if path is None or not path.is_file():
+        return error("El archivo no existe en el almacenamiento.", 404)
+    mime_type = guess_type(path.name)[0] or "application/octet-stream"
+    suffix = path.suffix.lower() or ".bin"
+    return send_file(path, mimetype=mime_type, as_attachment=False,
+                     download_name=f"documento-{doc.id}{suffix}", conditional=True)

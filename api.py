@@ -49,6 +49,17 @@ def _require_role(role):
             actual_role = claims.get("role", "admin" if claims.get("admin_id") else None)
             if actual_role != role:
                 return error("No tienes permisos para realizar esta acción.", 403)
+            if role == "admin":
+                from extensions import db
+                from models import Administrador
+
+                admin = db.session.get(Administrador, claims.get("admin_id"))
+                if not admin:
+                    return error("La cuenta administrativa ya no está disponible.", 401)
+                # Leer el rol actual desde la base evita conservar privilegios en tokens antiguos.
+                claims["admin_role"] = admin.rol
+                claims["centro_atencion_id"] = admin.centro_atencion_id
+                claims["alcance"] = admin.alcance
             g.auth_claims = claims
             return fn(*args, **kwargs)
         return wrapped
@@ -59,8 +70,48 @@ def require_auth(fn):
     return _require_role("admin")(fn)
 
 
+def require_admin_role(*roles):
+    def decorator(fn):
+        @wraps(fn)
+        def check_role(*args, **kwargs):
+            if g.auth_claims.get("admin_role") not in roles:
+                return error("Esta acción requiere permisos de administrador Senior.", 403)
+            return fn(*args, **kwargs)
+        return _require_role("admin")(check_role)
+    return decorator
+
+
 def require_student(fn):
     return _require_role("student")(fn)
+
+
+def current_admin_scope():
+    """Devuelve (centro_id, provincia, alcance) del administrador autenticado."""
+    from extensions import db
+    from models import Administrador
+
+    admin = db.session.get(Administrador, g.auth_claims.get("admin_id"))
+    if not admin or not admin.centro_atencion:
+        return None
+    return admin.centro_atencion_id, admin.centro_atencion.provincia, admin.alcance
+
+
+def admin_can_access_student(student):
+    scope = current_admin_scope()
+    if not scope or not student or not student.centro_atencion:
+        return False
+    center_id, province, extent = scope
+    if extent == "provincia":
+        return student.centro_atencion.provincia == province
+    return student.centro_atencion_id == center_id
+
+
+def admin_can_assign_center(center):
+    scope = current_admin_scope()
+    if not scope or not center or not center.activo:
+        return False
+    center_id, province, extent = scope
+    return center.provincia == province if extent == "provincia" else center.id == center_id
 
 
 def iso(value):
@@ -72,6 +123,8 @@ def student_json(s, include_profile=False):
               "universidad_id": s.universidad_id, "universidad": s.universidad.nombre if s.universidad else None,
               "centro_educativo": s.centro_educativo, "correo": s.correo,
               "telefono": s.telefono, "provincia": s.provincia,
+              "centro_atencion_id": s.centro_atencion_id,
+              "centro_atencion": s.centro_atencion.nombre if s.centro_atencion else None,
               "fecha_registro": iso(s.fecha_registro)}
     if include_profile:
         result.update({

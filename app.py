@@ -10,6 +10,7 @@ from routes.becas import bp as becas_bp
 from routes.pagos import bp as pagos_bp
 from routes.documento import bp as documentos_bp
 from routes.solicitudes import bp as solicitudes_bp
+from routes.administradores import bp as administradores_bp
 
 
 def create_app(config_object=Config):
@@ -28,7 +29,7 @@ def create_app(config_object=Config):
     }
     CORS(app, resources={r"/*": {"origins": list(allowed_origins)}},
          allow_headers=["Content-Type", "Authorization"], methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
-    for blueprint in (auth_bp, estudiantes_bp, becas_bp, pagos_bp, documentos_bp, solicitudes_bp):
+    for blueprint in (auth_bp, estudiantes_bp, becas_bp, pagos_bp, documentos_bp, solicitudes_bp, administradores_bp):
         app.register_blueprint(blueprint)
 
     @app.get("/health")

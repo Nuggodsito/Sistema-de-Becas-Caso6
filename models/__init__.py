@@ -1,4 +1,5 @@
 from .universidad import Universidad
+from .centro_atencion import CentroAtencion
 from .estudiante import Estudiante
 from .administrador import Administrador
 from .tipo_beca import TipoBeca
@@ -9,4 +10,4 @@ from .documento import Documento
 from .cuenta_estudiante import CuentaEstudiante
 from .solicitud_beca import SolicitudBeca
 
-__all__ = ["Universidad", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca"]
+__all__ = ["Universidad", "CentroAtencion", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca"]

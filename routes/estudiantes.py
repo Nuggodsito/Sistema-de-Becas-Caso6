@@ -6,9 +6,9 @@ from flask import Blueprint, jsonify
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from api import body, error, parse_date, require_auth, student_json
+from api import admin_can_access_student, admin_can_assign_center, body, error, parse_date, require_auth, student_json
 from extensions import db
-from models import Estudiante, Universidad
+from models import CentroAtencion, Estudiante, Universidad
 
 bp = Blueprint("estudiantes", __name__)
 
@@ -27,6 +27,7 @@ ALLOWED_VALUES = {
     "provincia": {
         "bocas_del_toro", "cocle", "colon", "chiriqui", "darien", "herrera",
         "los_santos", "panama", "panama_oeste", "veraguas",
+        "guna_yala", "embera_wounaan", "ngabe_bugle",
     },
     "tipo_identificacion": {"cedula_juvenil", "certificado_nacimiento", "cedula", "pasaporte"},
     "nacionalidad": {"panamena", "extranjera"},
@@ -86,6 +87,17 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
     if require_complete and any(not isinstance(data.get(field), str) or not data[field].strip()
                                 for field in required_fields):
         return None, error("Complete todos los campos obligatorios de identidad y datos académicos.", 400)
+
+    center_id = data.get("centro_atencion_id")
+    if center_id in (None, ""):
+        center_id = None
+    elif type(center_id) is not int:
+        return None, error("centro_atencion_id debe ser un centro de atención válido.", 400)
+    center = db.session.get(CentroAtencion, center_id) if center_id is not None else None
+    if center_id is not None and (not center or not center.activo):
+        return None, error("El centro de atención no existe o está inactivo.", 400)
+    if require_complete and center is None:
+        return None, error("Seleccione el centro de atención que le corresponde al estudiante.", 400)
     for field in ("nombre", "apellido"):
         if data.get(field) and not valid_person_name(data[field].strip()):
             return None, error(f"{field} solo puede contener letras, espacios, apóstrofes y guiones.", 400)
@@ -243,6 +255,7 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
         "correo": correo,
         "telefono": telefono,
         "universidad_id": university_id,
+        "centro_atencion_id": center.id if center else None,
         "fecha_nacimiento": date_of_birth,
         **optional_text,
         **booleans,
@@ -255,9 +268,13 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
 @bp.post("/estudiantes")
 @require_auth
 def crear():
-    values, validation_error = validate_student_payload(body())
+    data = body()
+    values, validation_error = validate_student_payload(data)
     if validation_error:
         return validation_error
+    center = db.session.get(CentroAtencion, values["centro_atencion_id"])
+    if not admin_can_assign_center(center):
+        return error("Solo puedes registrar estudiantes asignados a tu centro o provincia.", 403)
     student = Estudiante(**values)
     try:
         db.session.add(student)
@@ -274,9 +291,14 @@ def actualizar(student_id):
     student = db.session.get(Estudiante, student_id)
     if not student:
         return error("Estudiante no encontrado.", 404)
+    if not admin_can_access_student(student):
+        return error("No tienes acceso a estudiantes de otro centro o provincia.", 403)
     values, validation_error = validate_student_payload(body(), exclude_student_id=student_id)
     if validation_error:
         return validation_error
+    center = db.session.get(CentroAtencion, values["centro_atencion_id"])
+    if not admin_can_assign_center(center):
+        return error("Solo puedes asignar estudiantes a tu centro o provincia.", 403)
     for field, value in values.items():
         setattr(student, field, value)
     try:
@@ -291,6 +313,7 @@ def actualizar(student_id):
 @require_auth
 def listar():
     rows = db.session.query(Estudiante).order_by(Estudiante.id).all()
+    rows = [student for student in rows if admin_can_access_student(student)]
     return jsonify([student_json(s) for s in rows])
 
 
@@ -298,7 +321,11 @@ def listar():
 @require_auth
 def detalle(student_id):
     student = db.session.get(Estudiante, student_id)
-    return (jsonify(student_json(student, include_profile=True)), 200) if student else error("Estudiante no encontrado.", 404)
+    if not student:
+        return error("Estudiante no encontrado.", 404)
+    if not admin_can_access_student(student):
+        return error("No tienes acceso a estudiantes de otro centro o provincia.", 403)
+    return jsonify(student_json(student, include_profile=True)), 200
 
 
 @bp.get("/universidades")

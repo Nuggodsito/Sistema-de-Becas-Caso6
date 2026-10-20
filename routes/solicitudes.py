@@ -3,23 +3,18 @@ from decimal import Decimal
 from uuid import uuid4
 
 from flask import Blueprint, g, jsonify, request
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 
-from api import body, error, require_auth, require_student, student_json
+from api import admin_can_access_student, current_admin_scope, body, error, require_auth, require_student, student_json
 from extensions import db
-from models import Beca, Documento, Estudiante, SolicitudBeca, TipoDocumento
+from models import Administrador, Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoDocumento
 from routes.documento import safe_upload_path, validate_upload
 from routes.estudiantes import validate_student_payload
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
 
 bp = Blueprint("solicitudes", __name__)
-ALLOWED_STATES = {"en_revision", "aprobada", "rechazada", "requiere_cambios"}
-ADMIN_TRANSITIONS = {
-    "en_revision": {"aprobada", "rechazada", "requiere_cambios"},
-    "requiere_cambios": {"en_revision", "aprobada", "rechazada"},
-    "aprobada": set(),
-    "rechazada": set(),
-}
+ALLOWED_STATES = {"en_revision", "pendiente_aprobacion", "aprobada", "rechazada", "requiere_cambios"}
 PROGRAM_FIELD_LIMITS = {
     "pais_destino": 100,
     "institucion_destino": 200,
@@ -54,6 +49,11 @@ def solicitud_json(row, include_student=False):
     result = {
         "id": row.id,
         "estudiante_id": row.estudiante_id,
+        "senior_asignado_id": row.senior_asignado_id,
+        "senior_asignado": ({"id": row.senior_asignado.id,
+                             "nombre_completo": row.senior_asignado.nombre_completo,
+                             "usuario": row.senior_asignado.usuario}
+                            if row.senior_asignado else None),
         "programa_solicitado": row.programa_solicitado,
         "convocatoria": row.convocatoria,
         "estado": row.estado,
@@ -187,6 +187,8 @@ def _save_application(student, incoming_data, existing=None, complete=False):
     )
     if validation_error:
         return None, validation_error
+    if student.centro_atencion_id is not None and values["centro_atencion_id"] != student.centro_atencion_id:
+        return None, error("El centro IFARHU de la cuenta no se puede cambiar desde una solicitud. Contacta al administrador de tu región.", 403)
     program_error = _validate_program(program, values, complete)
     if program_error:
         return None, program_error
@@ -330,8 +332,8 @@ def actualizar_borrador(application_id):
     row = db.session.get(SolicitudBeca, application_id)
     if not row or row.estudiante_id != g.auth_claims["student_id"]:
         return error("Solicitud no encontrada.", 404)
-    if row.estado != "borrador":
-        return error("Solo puedes editar una solicitud en borrador.", 409)
+    if row.estado not in {"borrador", "requiere_cambios"}:
+        return error("Solo puedes editar un borrador o una solicitud devuelta para correcciones.", 409)
     payload = body()
     if not payload or not isinstance(payload.get("estudiante"), dict):
         return error("estudiante debe ser un objeto JSON.", 400)
@@ -363,8 +365,8 @@ def enviar_solicitud(application_id):
     row = db.session.get(SolicitudBeca, application_id)
     if not row or row.estudiante_id != g.auth_claims["student_id"]:
         return error("Solicitud no encontrada.", 404)
-    if row.estado != "borrador":
-        return error("Esta solicitud ya fue enviada o revisada.", 409)
+    if row.estado not in {"borrador", "requiere_cambios"}:
+        return error("Esta solicitud no está disponible para edición o reenvío.", 409)
     if _has_active_scholarship(row.estudiante_id):
         return error("No puedes enviar una solicitud mientras tengas una beca activa.", 409)
 
@@ -414,8 +416,8 @@ def subir_documento_solicitud(application_id):
     application = db.session.get(SolicitudBeca, application_id)
     if not application or application.estudiante_id != g.auth_claims["student_id"]:
         return error("Solicitud no encontrada.", 404)
-    if application.estado != "borrador":
-        return error("Solo puedes agregar archivos mientras la solicitud esté en borrador.", 409)
+    if application.estado not in {"borrador", "requiere_cambios"}:
+        return error("Solo puedes agregar archivos a un borrador o a una solicitud devuelta para correcciones.", 409)
 
     upload = request.files.get("archivo")
     type_id = request.form.get("tipo_documento_id", type=int)
@@ -465,8 +467,8 @@ def eliminar_documento_solicitud(application_id, document_id):
     application = db.session.get(SolicitudBeca, application_id)
     if not application or application.estudiante_id != g.auth_claims["student_id"]:
         return error("Solicitud no encontrada.", 404)
-    if application.estado != "borrador":
-        return error("Solo puedes quitar archivos mientras la solicitud esté en borrador.", 409)
+    if application.estado not in {"borrador", "requiere_cambios"}:
+        return error("Solo puedes quitar archivos de un borrador o de una solicitud devuelta para correcciones.", 409)
     document = db.session.query(Documento).filter_by(
         id=document_id, solicitud_id=application.id
     ).first()
@@ -488,25 +490,69 @@ def eliminar_documento_solicitud(application_id, document_id):
 @bp.get("/solicitudes")
 @require_auth
 def listar_solicitudes():
-    rows = (
-        db.session.query(SolicitudBeca)
-        .order_by(SolicitudBeca.fecha_solicitud.desc(), SolicitudBeca.id.desc())
-        .all()
-    )
+    scope = current_admin_scope()
+    if not scope:
+        return error("Tu cuenta administrativa no tiene un centro de atención asignado.", 403)
+    center_id, province, extent = scope
+    query = db.session.query(SolicitudBeca).join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
+    if extent == "provincia":
+        query = query.join(CentroAtencion, Estudiante.centro_atencion_id == CentroAtencion.id)
+        query = query.filter(CentroAtencion.provincia == province)
+    else:
+        query = query.filter(Estudiante.centro_atencion_id == center_id)
+    if g.auth_claims.get("admin_role") == "senior":
+        query = query.filter(or_(SolicitudBeca.estado != "pendiente_aprobacion",
+                                 SolicitudBeca.senior_asignado_id == g.auth_claims["admin_id"]))
+    rows = query.order_by(SolicitudBeca.fecha_solicitud.desc(), SolicitudBeca.id.desc()).all()
     return jsonify([solicitud_json(row, include_student=True) for row in rows])
 
 
 @bp.patch("/solicitudes/<int:application_id>")
 @require_auth
 def actualizar_solicitud(application_id):
-    row = db.session.get(SolicitudBeca, application_id)
+    row = (db.session.query(SolicitudBeca).filter_by(id=application_id)
+           .with_for_update().one_or_none())
     if not row:
         return error("Solicitud no encontrada.", 404)
+    if not admin_can_access_student(row.estudiante):
+        return error("No tienes acceso a solicitudes de otro centro o provincia.", 403)
     payload = body()
     if not payload or not isinstance(payload.get("estado"), str) or payload["estado"] not in ALLOWED_STATES:
         return error("Indique un estado válido.", 400)
-    if payload["estado"] != row.estado and payload["estado"] not in ADMIN_TRANSITIONS.get(row.estado, set()):
-        return error("La transición de estado solicitada no está permitida.", 409)
+    role = g.auth_claims.get("admin_role")
+    requested_state = payload["estado"]
+    if role == "junior":
+        if row.estado != "en_revision" or requested_state not in {"en_revision", "requiere_cambios", "pendiente_aprobacion"}:
+            return error("Un administrador Junior puede revisar, devolver para correcciones o pasar la solicitud al Admin Senior.", 403)
+    elif role == "senior":
+        if row.estado != "pendiente_aprobacion" or requested_state not in {"aprobada", "rechazada"}:
+            return error("Un administrador Senior solo puede aprobar o rechazar solicitudes que el Junior haya remitido.", 403)
+        if row.senior_asignado_id != g.auth_claims.get("admin_id"):
+            return error("Esta solicitud está asignada a otro administrador Senior.", 403)
+    else:
+        return error("El rol administrativo no es válido.", 403)
+    if role == "junior" and requested_state == "pendiente_aprobacion":
+        values, validation_error = validate_student_payload(
+            _application_data(row.estudiante, row.datos, {}),
+            exclude_student_id=row.estudiante_id,
+            require_complete=True,
+        )
+        if validation_error:
+            return validation_error
+        required_names = _required_documents(values, row.programa_solicitado)
+        available_names = {doc.tipo_documento.nombre.casefold() for doc in row.documentos}
+        verified_names = {doc.tipo_documento.nombre.casefold() for doc in row.documentos
+                          if doc.estado == "verificado"}
+        missing = sorted(name for name in required_names if name.casefold() not in available_names)
+        if missing:
+            return error("No se puede remitir al Senior. Faltan documentos: " + ", ".join(missing) + ".", 409)
+        unverified = sorted(name for name in required_names if name.casefold() not in verified_names)
+        if unverified:
+            return error("Antes de remitir, marca como verificados estos documentos: " + ", ".join(unverified) + ".", 409)
+        senior = _least_loaded_senior_for(row.estudiante)
+        if not senior:
+            return error("no hay ningun administrador senior para esta region", 409)
+        row.senior_asignado = senior
     observation = payload.get("observaciones_admin")
     if observation is not None and (not isinstance(observation, str) or len(observation) > 2000):
         return error("Las observaciones deben ser texto de hasta 2000 caracteres.", 400)
@@ -518,3 +564,27 @@ def actualizar_solicitud(application_id):
         db.session.rollback()
         return error("No se pudo actualizar la solicitud por un conflicto con los datos existentes.", 409)
     return jsonify(solicitud_json(row))
+
+
+def _least_loaded_senior_for(student):
+    """Busca el Senior del centro o provincia con menos solicitudes por decidir."""
+    center = student.centro_atencion
+    if not center:
+        return None
+
+    eligible = (db.session.query(Administrador)
+                .join(CentroAtencion, Administrador.centro_atencion_id == CentroAtencion.id)
+                .filter(Administrador.rol == "senior", CentroAtencion.activo.is_(True))
+                .filter(or_(and_(Administrador.alcance == "centro",
+                                 Administrador.centro_atencion_id == center.id),
+                            and_(Administrador.alcance == "provincia",
+                                 CentroAtencion.provincia == center.provincia)))
+                .order_by(Administrador.id.asc()).all())
+    if not eligible:
+        return None
+
+    counts = dict(db.session.query(SolicitudBeca.senior_asignado_id, func.count(SolicitudBeca.id))
+                  .filter(SolicitudBeca.estado == "pendiente_aprobacion",
+                          SolicitudBeca.senior_asignado_id.in_([admin.id for admin in eligible]))
+                  .group_by(SolicitudBeca.senior_asignado_id).all())
+    return min(eligible, key=lambda admin: (counts.get(admin.id, 0), admin.id))
