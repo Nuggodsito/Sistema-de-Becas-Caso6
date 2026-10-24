@@ -2,7 +2,7 @@ from mimetypes import guess_type
 from pathlib import Path
 from uuid import uuid4
 
-from flask import Blueprint, current_app, jsonify, request, send_file
+from flask import Blueprint, current_app, g, jsonify, request, send_file
 from werkzeug.utils import secure_filename
 
 from api import admin_can_access_student, document_json, error, require_auth, require_admin_role
@@ -96,6 +96,11 @@ def reemplazar(document_id):
         return error("Documento no encontrado.", 404)
     if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
         return error("No tienes acceso a documentos de otro centro o provincia.", 403)
+    if (g.auth_claims.get("admin_role") == "junior"
+            and doc.solicitud_id is not None
+            and doc.solicitud
+            and doc.solicitud.junior_asignado_id != g.auth_claims.get("admin_id")):
+        return error("Esta solicitud está asignada a otro administrador Junior.", 403)
     upload = request.files.get("archivo")
     extension, upload_error = validate_upload(upload)
     if upload_error:
@@ -147,6 +152,9 @@ def estado(document_id):
         return error("Documento no encontrado.", 404)
     if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
         return error("No tienes acceso a documentos de otro centro o provincia.", 403)
+    if (doc.solicitud_id is not None and doc.solicitud
+            and doc.solicitud.junior_asignado_id != g.auth_claims.get("admin_id")):
+        return error("Esta solicitud está asignada a otro administrador Junior.", 403)
     doc.estado = "verificado"
     db.session.commit()
     return jsonify(document_json(doc))
@@ -172,6 +180,11 @@ def archivo(document_id):
         return error("Documento no encontrado.", 404)
     if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
         return error("No tienes acceso a documentos de otro centro o provincia.", 403)
+    if (g.auth_claims.get("admin_role") == "junior"
+            and doc.solicitud_id is not None
+            and doc.solicitud
+            and doc.solicitud.junior_asignado_id != g.auth_claims.get("admin_id")):
+        return error("Esta solicitud está asignada a otro administrador Junior.", 403)
     path = safe_upload_path(doc.ruta_archivo)
     if path is None or not path.is_file():
         return error("El archivo no existe en el almacenamiento.", 404)

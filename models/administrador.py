@@ -11,5 +11,6 @@ class Administrador(db.Model):
     rol = db.Column(db.String(20), nullable=False, default="junior", server_default="junior")
     centro_atencion_id = db.Column(db.Integer, db.ForeignKey("centros_atencion.id", ondelete="RESTRICT"))
     alcance = db.Column(db.String(20), nullable=False, default="centro", server_default="centro")
+    activo = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     fecha_creacion = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
     centro_atencion = db.relationship("CentroAtencion")

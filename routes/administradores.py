@@ -1,12 +1,15 @@
 import re
+from datetime import date
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, g, jsonify
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 
-from api import body, error, require_admin_role
+from api import body, error, require_admin_role, require_auth
 from extensions import db
-from models import Administrador, CentroAtencion
+from models import Administrador, AusenciaAdministrador, CentroAtencion, SolicitudBeca
+from review_workflow import admin_availability, bogota_now, is_on_vacation, process_due_absences, reassign_open_work
 
 bp = Blueprint("administradores", __name__)
 
@@ -25,12 +28,149 @@ def listar_centros_atencion():
 @require_admin_role("senior")
 def listar_administradores():
     rows = db.session.query(Administrador).order_by(Administrador.nombre_completo, Administrador.usuario).all()
+    workload = dict(db.session.query(SolicitudBeca.junior_asignado_id, func.count(SolicitudBeca.id))
+                    .filter(SolicitudBeca.estado == "en_revision")
+                    .group_by(SolicitudBeca.junior_asignado_id).all())
+    senior_workload = dict(db.session.query(SolicitudBeca.senior_asignado_id, func.count(SolicitudBeca.id))
+                           .filter(SolicitudBeca.estado == "pendiente_aprobacion")
+                           .group_by(SolicitudBeca.senior_asignado_id).all())
     return jsonify([{
         "id": row.id, "usuario": row.usuario, "correo": row.correo,
         "nombre_completo": row.nombre_completo, "rol": row.rol,
         "alcance": row.alcance, "centro_atencion_id": row.centro_atencion_id,
         "centro_atencion": row.centro_atencion.nombre if row.centro_atencion else None,
+        "activo": row.activo,
+        "en_vacaciones": is_on_vacation(row.id),
+        "carga_abierta": (workload if row.rol == "junior" else senior_workload).get(row.id, 0),
     } for row in rows])
+
+
+@bp.get("/administradores/mi-disponibilidad")
+@require_auth
+def mi_disponibilidad():
+    admin = db.session.get(Administrador, g.auth_claims["admin_id"])
+    return jsonify(admin_availability(admin))
+
+
+@bp.get("/administradores/ausencias")
+@require_admin_role("senior")
+def listar_ausencias():
+    rows = (db.session.query(AusenciaAdministrador)
+            .join(Administrador, AusenciaAdministrador.administrador_id == Administrador.id)
+            .order_by(AusenciaAdministrador.fecha_inicio.desc(), AusenciaAdministrador.id.desc()).all())
+    return jsonify([{
+        "id": row.id,
+        "administrador_id": row.administrador_id,
+        "administrador": row.administrador.nombre_completo or row.administrador.usuario,
+        "rol": row.administrador.rol,
+        "fecha_inicio": row.fecha_inicio.isoformat(),
+        "fecha_fin": row.fecha_fin.isoformat(),
+        "estado": row.estado,
+        "motivo": row.motivo,
+        "procesada": row.procesada_inicio_at is not None,
+    } for row in rows])
+
+
+@bp.post("/administradores/<int:admin_id>/vacaciones")
+@require_admin_role("senior")
+def programar_vacaciones(admin_id):
+    admin = db.session.get(Administrador, admin_id)
+    if not admin:
+        return error("Administrador no encontrado.", 404)
+    if not admin.activo:
+        return error("No se pueden programar vacaciones para una cuenta inactiva.", 409)
+
+    data = body()
+    if not data:
+        return error("Indique fecha_inicio y fecha_fin.", 400)
+    try:
+        start = date.fromisoformat(data.get("fecha_inicio", ""))
+        end = date.fromisoformat(data.get("fecha_fin", ""))
+    except (TypeError, ValueError):
+        return error("Use fechas válidas en formato AAAA-MM-DD.", 400)
+    today = bogota_now().date()
+    if start < today or end < start:
+        return error("La fecha inicial no puede estar en el pasado y la fecha final debe ser igual o posterior.", 400)
+    reason = data.get("motivo")
+    if reason is not None and (not isinstance(reason, str) or len(reason.strip()) > 500):
+        return error("El motivo debe ser texto de hasta 500 caracteres.", 400)
+    overlap = db.session.query(AusenciaAdministrador.id).filter(
+        AusenciaAdministrador.administrador_id == admin.id,
+        AusenciaAdministrador.estado == "programada",
+        AusenciaAdministrador.fecha_inicio <= end,
+        AusenciaAdministrador.fecha_fin >= start,
+    ).first()
+    if overlap:
+        return error("El revisor ya tiene una ausencia programada que coincide con esas fechas.", 409)
+
+    absence = AusenciaAdministrador(
+        administrador_id=admin.id,
+        fecha_inicio=start,
+        fecha_fin=end,
+        motivo=reason.strip() if isinstance(reason, str) and reason.strip() else None,
+        creado_por_id=g.auth_claims["admin_id"],
+    )
+    db.session.add(absence)
+    db.session.flush()
+    if start <= today <= end:
+        process_due_absences()
+    else:
+        db.session.commit()
+    return jsonify({
+        "mensaje": "Vacaciones programadas. Las solicitudes abiertas se reasignan automáticamente al comenzar.",
+        "ausencia": {
+            "id": absence.id,
+            "administrador_id": absence.administrador_id,
+            "fecha_inicio": absence.fecha_inicio.isoformat(),
+            "fecha_fin": absence.fecha_fin.isoformat(),
+            "estado": absence.estado,
+            "procesada": absence.procesada_inicio_at is not None,
+        },
+    }), 201
+
+
+@bp.patch("/administradores/<int:admin_id>/activo")
+@require_admin_role("senior")
+def actualizar_estado_cuenta(admin_id):
+    data = body()
+    if not data or type(data.get("activo")) is not bool:
+        return error("Indique activo como valor booleano.", 400)
+    admin = db.session.get(Administrador, admin_id)
+    if not admin:
+        return error("Administrador no encontrado.", 404)
+    if admin.id == g.auth_claims["admin_id"] and not data["activo"]:
+        return error("No puedes inactivar tu propia cuenta.", 409)
+    if admin.activo and not data["activo"] and admin.rol == "senior":
+        other_active_senior = db.session.query(Administrador.id).filter(
+            Administrador.rol == "senior",
+            Administrador.activo.is_(True),
+            Administrador.id != admin.id,
+        ).first()
+        if not other_active_senior:
+            return error("Debe permanecer al menos un administrador Senior activo.", 409)
+    admin.activo = data["activo"]
+    if not admin.activo:
+        reassign_open_work(admin.id, g.auth_claims["admin_id"], "Cuenta inactivada por un Senior")
+    db.session.commit()
+    return jsonify({
+        "mensaje": "Cuenta activada correctamente." if admin.activo else "Cuenta inactivada; se reasignó su trabajo abierto.",
+        "administrador": {"id": admin.id, "activo": admin.activo},
+    })
+
+
+@bp.patch("/administradores/ausencias/<int:absence_id>/cancelar")
+@require_admin_role("senior")
+def cancelar_vacaciones(absence_id):
+    absence = db.session.get(AusenciaAdministrador, absence_id)
+    if not absence:
+        return error("Ausencia no encontrada.", 404)
+    if absence.estado == "cancelada":
+        return error("La ausencia ya estaba cancelada.", 409)
+    absence.estado = "cancelada"
+    absence.fecha_cancelacion = bogota_now()
+    absence.cancelado_por_id = g.auth_claims["admin_id"]
+    db.session.commit()
+    return jsonify({"mensaje": "Vacaciones canceladas. El revisor vuelve a ser elegible para nuevas asignaciones."})
 
 
 @bp.post("/administradores")

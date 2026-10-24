@@ -7,6 +7,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from api import body, error, issue_token
 from extensions import db
 from models import Administrador, CentroAtencion, CuentaEstudiante, Estudiante
+from review_workflow import admin_availability, process_due_absences
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -37,6 +38,10 @@ def login():
             func.lower(Administrador.correo) == identifier.lower()
         ).first()
     if admin and check_password_hash(admin.contrasena_hash, password):
+        if not admin.activo:
+            return error("Cuenta administrativa inactiva. Contacta a un administrador Senior.", 403)
+        process_due_absences()
+        availability = admin_availability(admin)
         return jsonify(token=issue_token(admin), token_type="Bearer", expires_in=current_app.config["TOKEN_TTL_SECONDS"],
                        rol=f"admin_{admin.rol}", usuario={"id": admin.id, "usuario": admin.usuario,
                                              "correo": admin.correo,
@@ -45,7 +50,8 @@ def login():
                                              "alcance": admin.alcance,
                                              "centro_atencion_id": admin.centro_atencion_id,
                                              "centro_atencion": admin.centro_atencion.nombre if admin.centro_atencion else None,
-                                             "provincia": admin.centro_atencion.provincia if admin.centro_atencion else None}), 200
+                                             "provincia": admin.centro_atencion.provincia if admin.centro_atencion else None,
+                                             **availability}), 200
     account = db.session.query(CuentaEstudiante).filter_by(correo=identifier.lower()).first()
     if not account and valid_panama_id(identifier):
         account = db.session.query(CuentaEstudiante).join(Estudiante).filter(

@@ -52,14 +52,27 @@ def _require_role(role):
             if role == "admin":
                 from extensions import db
                 from models import Administrador
+                from review_workflow import admin_availability, process_due_absences
 
                 admin = db.session.get(Administrador, claims.get("admin_id"))
+                if admin and not admin.activo:
+                    return error("Cuenta administrativa inactiva. Contacta a un administrador Senior.", 403)
+                if admin:
+                    process_due_absences()
+                    availability = admin_availability(admin)
+                    if availability["en_vacaciones"] and request.method not in {"GET", "HEAD", "OPTIONS"}:
+                        return error(
+                            "Tu acceso está limitado por vacaciones. Puedes consultar información, "
+                            "pero no revisar documentos ni modificar solicitudes.",
+                            403,
+                        )
                 if not admin:
                     return error("La cuenta administrativa ya no está disponible.", 401)
                 # Leer el rol actual desde la base evita conservar privilegios en tokens antiguos.
                 claims["admin_role"] = admin.rol
                 claims["centro_atencion_id"] = admin.centro_atencion_id
                 claims["alcance"] = admin.alcance
+                claims["en_vacaciones"] = availability["en_vacaciones"]
             g.auth_claims = claims
             return fn(*args, **kwargs)
         return wrapped

@@ -44,7 +44,7 @@ class AuthAndProvinceTest(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["rol"], "admin")
+        self.assertEqual(response.json["rol"], "admin_junior")
 
     def test_student_can_log_in_with_email_or_cedula(self):
         student = Estudiante(

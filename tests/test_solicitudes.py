@@ -2,10 +2,13 @@ import io
 import tempfile
 import unittest
 from datetime import date
+from werkzeug.security import generate_password_hash
 
 from app import create_app
 from extensions import db
-from models import Administrador, Beca, CuentaEstudiante, Documento, Estudiante, SolicitudBeca, TipoBeca, TipoDocumento
+from models import (Administrador, AusenciaAdministrador, Beca, CentroAtencion,
+                    CuentaEstudiante, Documento, Estudiante, HistorialAsignacionSolicitud,
+                    SolicitudBeca, TipoBeca, TipoDocumento)
 from api import issue_token
 
 
@@ -27,6 +30,12 @@ class SolicitudRoutesTest(unittest.TestCase):
         self.context.push()
         db.create_all()
         self.client = self.app.test_client()
+        self.center = CentroAtencion(
+            codigo="test-centre", nombre="Centro de prueba", provincia="panama",
+            tipo="agencia_regional",
+        )
+        db.session.add(self.center)
+        db.session.commit()
         self.scholarship_type = TipoBeca(nombre="Beca de prueba")
         self.identification_type = TipoDocumento(nombre="Identificación del estudiante")
         db.session.add_all([
@@ -51,6 +60,8 @@ class SolicitudRoutesTest(unittest.TestCase):
             apellido="Prueba",
             correo=email,
             telefono="60000000",
+            centro_atencion_id=self.center.id,
+            provincia="panama",
         )
         db.session.add(student)
         db.session.flush()
@@ -64,11 +75,14 @@ class SolicitudRoutesTest(unittest.TestCase):
         token = issue_token(account, "student")
         return student.id, {"Authorization": f"Bearer {token}"}
 
-    def create_admin_headers(self):
+    def create_admin_headers(self, role="junior", suffix="test-admin"):
         admin = Administrador(
-            usuario="test-admin",
+            usuario=suffix,
             contrasena_hash="not-used",
             nombre_completo="Administrador de prueba",
+            rol=role,
+            centro_atencion_id=self.center.id,
+            alcance="centro",
         )
         db.session.add(admin)
         db.session.commit()
@@ -127,10 +141,11 @@ class SolicitudRoutesTest(unittest.TestCase):
         created = self.create_draft(headers)
         self.assertEqual(created.status_code, 201)
         row = db.session.get(SolicitudBeca, created.json["id"])
-        row.estado = "en_revision"
+        admin_headers = self.create_admin_headers(role="senior")
+        admin = db.session.query(Administrador).filter_by(usuario="test-admin").one()
+        row.estado = "pendiente_aprobacion"
+        row.senior_asignado_id = admin.id
         db.session.commit()
-
-        admin_headers = self.create_admin_headers()
         rejected = self.client.patch(
             f"/solicitudes/{row.id}",
             json={"estado": "rechazada", "observaciones_admin": "No cumple los requisitos."},
@@ -231,6 +246,8 @@ class SolicitudRoutesTest(unittest.TestCase):
             "nacionalidad": "panamena",
             "nivel_educativo": "primaria",
             "programa_solicitado": "concurso_primaria",
+            "provincia": "panama",
+            "centro_atencion_id": self.center.id,
             "centro_educativo": "Escuela de prueba",
             "tipo_centro": "publica",
             "promedio_academico": "4.5",
@@ -277,6 +294,77 @@ class SolicitudRoutesTest(unittest.TestCase):
         )
         self.assertEqual(sent.status_code, 200, sent.json)
         self.assertEqual(sent.json["estado"], "en_revision")
+
+    def test_vacation_reassigns_open_work_and_keeps_reviewer_read_only(self):
+        absent_junior = Administrador(
+            usuario="junior-away", contrasena_hash=generate_password_hash("test-password"), rol="junior",
+            centro_atencion_id=self.center.id, alcance="centro",
+        )
+        replacement = Administrador(
+            usuario="junior-cover", contrasena_hash="not-used", rol="junior",
+            centro_atencion_id=self.center.id, alcance="centro",
+        )
+        senior = Administrador(
+            usuario="senior-manager", contrasena_hash="not-used", rol="senior",
+            centro_atencion_id=self.center.id, alcance="centro",
+        )
+        student_id, junior_headers = self.create_student("vacation")
+        db.session.add_all([absent_junior, replacement, senior])
+        db.session.flush()
+        application = SolicitudBeca(
+            estudiante_id=student_id,
+            programa_solicitado="concurso_primaria",
+            convocatoria="vigente",
+            estado="en_revision",
+            junior_asignado_id=absent_junior.id,
+        )
+        db.session.add(application)
+        db.session.commit()
+        junior_headers = {"Authorization": f"Bearer {issue_token(absent_junior)}"}
+        senior_headers = {"Authorization": f"Bearer {issue_token(senior)}"}
+
+        response = self.client.post(
+            f"/administradores/{absent_junior.id}/vacaciones",
+            json={"fecha_inicio": date.today().isoformat(), "fecha_fin": date.today().isoformat()},
+            headers=senior_headers,
+        )
+
+        self.assertEqual(response.status_code, 201, response.json)
+        db.session.refresh(application)
+        self.assertEqual(application.junior_asignado_id, replacement.id)
+        self.assertEqual(
+            db.session.query(HistorialAsignacionSolicitud).filter_by(
+                solicitud_id=application.id, rol_revisor="junior", accion="reasignacion",
+            ).count(),
+            1,
+        )
+        login = self.client.post("/auth/login", json={
+            "usuario": "junior-away", "contrasena": "test-password",
+        })
+        self.assertEqual(login.status_code, 200)
+        self.assertTrue(login.json["usuario"]["acceso_limitado"])
+
+        blocked = self.client.patch(
+            f"/solicitudes/{application.id}",
+            json={"estado": "en_revision"},
+            headers=junior_headers,
+        )
+        self.assertEqual(blocked.status_code, 403)
+        self.assertIn("vacaciones", blocked.json["error"])
+
+    def test_inactive_administrator_cannot_log_in(self):
+        admin = Administrador(
+            usuario="inactive-admin", contrasena_hash=generate_password_hash("test-password"), activo=False,
+            rol="junior", centro_atencion_id=self.center.id,
+        )
+        db.session.add(admin)
+        db.session.commit()
+
+        response = self.client.post("/auth/login", json={
+            "usuario": "inactive-admin", "contrasena": "test-password",
+        })
+
+        self.assertEqual(response.status_code, 403)
 
 
 if __name__ == "__main__":

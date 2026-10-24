@@ -3,12 +3,12 @@ from decimal import Decimal
 from uuid import uuid4
 
 from flask import Blueprint, g, jsonify, request
-from sqlalchemy import and_, func, or_
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
 from api import admin_can_access_student, current_admin_scope, body, error, require_auth, require_student, student_json
 from extensions import db
-from models import Administrador, Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoDocumento
+from models import Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoDocumento
 from routes.documento import safe_upload_path, validate_upload
 from routes.estudiantes import validate_student_payload
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
@@ -54,6 +54,11 @@ def solicitud_json(row, include_student=False):
                              "nombre_completo": row.senior_asignado.nombre_completo,
                              "usuario": row.senior_asignado.usuario}
                             if row.senior_asignado else None),
+        "junior_asignado_id": row.junior_asignado_id,
+        "junior_asignado": ({"id": row.junior_asignado.id,
+                             "nombre_completo": row.junior_asignado.nombre_completo,
+                             "usuario": row.junior_asignado.usuario}
+                            if row.junior_asignado else None),
         "programa_solicitado": row.programa_solicitado,
         "convocatoria": row.convocatoria,
         "estado": row.estado,
@@ -400,6 +405,8 @@ def enviar_solicitud(application_id):
     snapshot["programa_campos"] = program_fields
     row.datos = snapshot
     row.estado = "en_revision"
+    from review_workflow import assign_application
+    assign_application(row, "junior", reason="Solicitud enviada para revisión")
     for field, value in values.items():
         setattr(student, field, value)
     try:
@@ -408,8 +415,6 @@ def enviar_solicitud(application_id):
         db.session.rollback()
         return error("No se pudo enviar la solicitud por un conflicto con los datos existentes.", 409)
     return jsonify(solicitud_json(row))
-
-
 @bp.post("/estudiante/solicitudes/<int:application_id>/documentos")
 @require_student
 def subir_documento_solicitud(application_id):
@@ -503,6 +508,9 @@ def listar_solicitudes():
     if g.auth_claims.get("admin_role") == "senior":
         query = query.filter(or_(SolicitudBeca.estado != "pendiente_aprobacion",
                                  SolicitudBeca.senior_asignado_id == g.auth_claims["admin_id"]))
+    else:
+        query = query.filter(or_(SolicitudBeca.estado != "en_revision",
+                                 SolicitudBeca.junior_asignado_id == g.auth_claims["admin_id"]))
     rows = query.order_by(SolicitudBeca.fecha_solicitud.desc(), SolicitudBeca.id.desc()).all()
     return jsonify([solicitud_json(row, include_student=True) for row in rows])
 
@@ -524,6 +532,8 @@ def actualizar_solicitud(application_id):
     if role == "junior":
         if row.estado != "en_revision" or requested_state not in {"en_revision", "requiere_cambios", "pendiente_aprobacion"}:
             return error("Un administrador Junior puede revisar, devolver para correcciones o pasar la solicitud al Admin Senior.", 403)
+        if row.junior_asignado_id != g.auth_claims.get("admin_id"):
+            return error("Esta solicitud está asignada a otro administrador Junior.", 403)
     elif role == "senior":
         if row.estado != "pendiente_aprobacion" or requested_state not in {"aprobada", "rechazada"}:
             return error("Un administrador Senior solo puede aprobar o rechazar solicitudes que el Junior haya remitido.", 403)
@@ -549,10 +559,11 @@ def actualizar_solicitud(application_id):
         unverified = sorted(name for name in required_names if name.casefold() not in verified_names)
         if unverified:
             return error("Antes de remitir, marca como verificados estos documentos: " + ", ".join(unverified) + ".", 409)
-        senior = _least_loaded_senior_for(row.estudiante)
+        from review_workflow import assign_application
+        senior = assign_application(row, "senior", g.auth_claims.get("admin_id"),
+                                    "Solicitud remitida por el Junior")
         if not senior:
             return error("no hay ningun administrador senior para esta region", 409)
-        row.senior_asignado = senior
     observation = payload.get("observaciones_admin")
     if observation is not None and (not isinstance(observation, str) or len(observation) > 2000):
         return error("Las observaciones deben ser texto de hasta 2000 caracteres.", 400)
@@ -564,27 +575,3 @@ def actualizar_solicitud(application_id):
         db.session.rollback()
         return error("No se pudo actualizar la solicitud por un conflicto con los datos existentes.", 409)
     return jsonify(solicitud_json(row))
-
-
-def _least_loaded_senior_for(student):
-    """Busca el Senior del centro o provincia con menos solicitudes por decidir."""
-    center = student.centro_atencion
-    if not center:
-        return None
-
-    eligible = (db.session.query(Administrador)
-                .join(CentroAtencion, Administrador.centro_atencion_id == CentroAtencion.id)
-                .filter(Administrador.rol == "senior", CentroAtencion.activo.is_(True))
-                .filter(or_(and_(Administrador.alcance == "centro",
-                                 Administrador.centro_atencion_id == center.id),
-                            and_(Administrador.alcance == "provincia",
-                                 CentroAtencion.provincia == center.provincia)))
-                .order_by(Administrador.id.asc()).all())
-    if not eligible:
-        return None
-
-    counts = dict(db.session.query(SolicitudBeca.senior_asignado_id, func.count(SolicitudBeca.id))
-                  .filter(SolicitudBeca.estado == "pendiente_aprobacion",
-                          SolicitudBeca.senior_asignado_id.in_([admin.id for admin in eligible]))
-                  .group_by(SolicitudBeca.senior_asignado_id).all())
-    return min(eligible, key=lambda admin: (counts.get(admin.id, 0), admin.id))
