@@ -1,0 +1,92 @@
+table_name,column_name,data_type,is_nullable,column_default
+administradores,id,integer,NO,nextval('administradores_id_seq'::regclass)
+administradores,usuario,character varying,NO,null
+administradores,contrasena_hash,character varying,NO,null
+administradores,nombre_completo,character varying,YES,null
+administradores,fecha_creacion,timestamp without time zone,NO,now()
+administradores,correo,character varying,YES,null
+administradores,rol,character varying,NO,'junior'::character varying
+administradores,centro_atencion_id,integer,YES,null
+administradores,alcance,character varying,NO,'centro'::character varying
+becas,id,integer,NO,nextval('becas_id_seq'::regclass)
+becas,estudiante_id,integer,NO,null
+becas,tipo_beca_id,integer,NO,null
+becas,fecha_otorgamiento,date,NO,null
+becas,estado,character varying,NO,'activa'::character varying
+centros_atencion,id,integer,NO,nextval('centros_atencion_id_seq'::regclass)
+centros_atencion,codigo,character varying,NO,null
+centros_atencion,nombre,character varying,NO,null
+centros_atencion,provincia,character varying,NO,null
+centros_atencion,tipo,character varying,NO,null
+centros_atencion,activo,boolean,NO,true
+centros_educativos,id,integer,NO,nextval('universidades_id_seq'::regclass)
+centros_educativos,nombre,character varying,NO,null
+centros_educativos,tipo,character varying,NO,null
+centros_educativos,nivel,character varying,YES,'universidad'::character varying
+cuentas_estudiante,estudiante_id,integer,NO,null
+cuentas_estudiante,correo,character varying,NO,null
+cuentas_estudiante,contrasena_hash,character varying,NO,null
+cuentas_estudiante,fecha_creacion,timestamp without time zone,NO,CURRENT_TIMESTAMP
+documentos,id,integer,NO,nextval('documentos_id_seq'::regclass)
+documentos,estudiante_id,integer,NO,null
+documentos,tipo_documento_id,integer,NO,null
+documentos,ruta_archivo,character varying,NO,null
+documentos,fecha_carga,timestamp without time zone,NO,now()
+documentos,estado,character varying,NO,'pendiente'::character varying
+documentos,solicitud_id,bigint,YES,null
+estudiantes,id,integer,NO,nextval('estudiantes_id_seq'::regclass)
+estudiantes,cedula,character varying,NO,null
+estudiantes,nombre,character varying,NO,null
+estudiantes,apellido,character varying,NO,null
+estudiantes,universidad_id,integer,YES,null
+estudiantes,correo,character varying,YES,null
+estudiantes,telefono,character varying,YES,null
+estudiantes,fecha_registro,timestamp without time zone,NO,now()
+estudiantes,fecha_nacimiento,date,YES,null
+estudiantes,sexo,character varying,YES,null
+estudiantes,tipo_identificacion,character varying,YES,null
+estudiantes,nacionalidad,character varying,YES,null
+estudiantes,pais_origen,character varying,YES,null
+estudiantes,es_extranjero,boolean,NO,false
+estudiantes,anios_residencia,integer,YES,null
+estudiantes,representante_nombre,character varying,YES,null
+estudiantes,representante_cedula,character varying,YES,null
+estudiantes,representante_parentesco,character varying,YES,null
+estudiantes,representante_telefono,character varying,YES,null
+estudiantes,centro_educativo,character varying,YES,null
+estudiantes,tipo_centro,character varying,YES,null
+estudiantes,nivel_educativo,character varying,YES,null
+estudiantes,programa_solicitado,character varying,YES,null
+estudiantes,carrera,character varying,YES,null
+estudiantes,tipo_carrera,character varying,YES,null
+estudiantes,promedio_academico,numeric,YES,null
+estudiantes,indice_academico,numeric,YES,null
+estudiantes,ingreso_familiar,numeric,YES,null
+estudiantes,personas_hogar,integer,YES,null
+estudiantes,tiene_discapacidad,boolean,NO,false
+estudiantes,detalle_discapacidad,text,YES,null
+estudiantes,banco,character varying,YES,null
+estudiantes,tipo_cuenta_bancaria,character varying,YES,null
+estudiantes,numero_cuenta,character varying,YES,null
+estudiantes,titular_cuenta,character varying,YES,null
+estudiantes,provincia,character varying,YES,null
+estudiantes,centro_atencion_id,integer,YES,null
+pagos,id,integer,NO,nextval('pagos_id_seq'::regclass)
+pagos,beca_id,integer,NO,null
+pagos,monto,numeric,NO,null
+pagos,fecha_pago,date,NO,null
+pagos,estado,character varying,NO,'pendiente'::character varying
+solicitudes_beca,id,bigint,NO,nextval('solicitudes_beca_id_seq'::regclass)
+solicitudes_beca,estudiante_id,integer,NO,null
+solicitudes_beca,programa_solicitado,character varying,NO,null
+solicitudes_beca,convocatoria,character varying,NO,null
+solicitudes_beca,estado,character varying,NO,'en_revision'::character varying
+solicitudes_beca,datos,jsonb,NO,'{}'::jsonb
+solicitudes_beca,observaciones_admin,text,YES,null
+solicitudes_beca,fecha_solicitud,timestamp without time zone,NO,CURRENT_TIMESTAMP
+solicitudes_beca,fecha_actualizacion,timestamp without time zone,NO,CURRENT_TIMESTAMP
+solicitudes_beca,senior_asignado_id,integer,YES,null
+tipos_beca,id,integer,NO,nextval('tipos_beca_id_seq'::regclass)
+tipos_beca,nombre,character varying,NO,null
+tipos_documento,id,integer,NO,nextval('tipos_documento_id_seq'::regclass)
+tipos_documento,nombre,character varying,NO,null

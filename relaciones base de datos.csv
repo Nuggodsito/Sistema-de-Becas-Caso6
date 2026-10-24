@@ -1,0 +1,13 @@
+table_name,column_name,references_table,references_column
+estudiantes,universidad_id,centros_educativos,id
+becas,estudiante_id,estudiantes,id
+becas,tipo_beca_id,tipos_beca,id
+pagos,beca_id,becas,id
+documentos,estudiante_id,estudiantes,id
+documentos,tipo_documento_id,tipos_documento,id
+cuentas_estudiante,estudiante_id,estudiantes,id
+solicitudes_beca,estudiante_id,estudiantes,id
+documentos,solicitud_id,solicitudes_beca,id
+administradores,centro_atencion_id,centros_atencion,id
+estudiantes,centro_atencion_id,centros_atencion,id
+solicitudes_beca,senior_asignado_id,administradores,id
