@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from api import admin_can_access_student, admin_can_assign_center, body, error, parse_date, require_auth, student_json
+from bank_accounts import sync_legacy_account
 from extensions import db
 from models import CentroAtencion, Estudiante, Universidad
 
@@ -135,6 +136,10 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
         value = optional_text[field]
         if value is not None and value not in choices:
             return None, error(f"{field} no tiene un valor permitido.", 400)
+
+    bank_fields = ("banco", "tipo_cuenta_bancaria", "numero_cuenta", "titular_cuenta")
+    if any(optional_text[field] for field in bank_fields) and not all(optional_text[field] for field in bank_fields):
+        return None, error("Indica todos los datos de la cuenta bancaria o deja todos vacios.", 400)
 
     if require_complete and "tiene_discapacidad" not in data:
         return None, error("Indique si el estudiante tiene una discapacidad.", 400)
@@ -278,6 +283,11 @@ def crear():
     student = Estudiante(**values)
     try:
         db.session.add(student)
+        db.session.flush()
+        sync_error = sync_legacy_account(student, values)
+        if sync_error:
+            db.session.rollback()
+            return error(sync_error, 400)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
@@ -302,6 +312,10 @@ def actualizar(student_id):
     for field, value in values.items():
         setattr(student, field, value)
     try:
+        sync_error = sync_legacy_account(student, values)
+        if sync_error:
+            db.session.rollback()
+            return error(sync_error, 400)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()

@@ -157,9 +157,7 @@ def student_json(s, include_profile=False):
             "indice_academico": str(s.indice_academico) if s.indice_academico is not None else None,
             "ingreso_familiar": str(s.ingreso_familiar) if s.ingreso_familiar is not None else None,
             "personas_hogar": s.personas_hogar, "tiene_discapacidad": s.tiene_discapacidad,
-            "detalle_discapacidad": s.detalle_discapacidad, "banco": s.banco,
-            "tipo_cuenta_bancaria": s.tipo_cuenta_bancaria,
-            "numero_cuenta": s.numero_cuenta, "titular_cuenta": s.titular_cuenta,
+            "detalle_discapacidad": s.detalle_discapacidad,
         })
     return result
 
@@ -170,7 +168,30 @@ def scholarship_json(b):
 
 
 def payment_json(p):
-    return {"id": p.id, "beca_id": p.beca_id, "monto": str(p.monto), "fecha_pago": iso(p.fecha_pago), "estado": p.estado}
+    account = p.cuenta_bancaria
+    return {
+        "id": p.id, "beca_id": p.beca_id, "monto": str(p.monto),
+        "fecha_pago": iso(p.fecha_pago), "estado": p.estado,
+        "periodo": p.periodo, "referencia_simulacion": p.referencia_simulacion,
+        "fecha_ejecucion_simulada": iso(p.fecha_ejecucion_simulada),
+        "cuenta_bancaria": ({"banco": account.banco, "tipo_cuenta": account.tipo_cuenta,
+                             "titular": account.titular, "numero_mascara": mask_account_number(account.numero_cuenta)}
+                            if account else None),
+        "historial": [{"estado_anterior": event.estado_anterior,
+                       "estado_nuevo": event.estado_nuevo,
+                       "realizado_por_id": event.realizado_por_id,
+                       "nota": event.nota,
+                       "fecha_evento": iso(event.fecha_evento)} for event in p.historial],
+        "estudiante": ({"id": p.beca.estudiante.id, "nombre": p.beca.estudiante.nombre,
+                        "apellido": p.beca.estudiante.apellido} if p.beca and p.beca.estudiante else None),
+        "tipo_beca": p.beca.tipo_beca.nombre if p.beca and p.beca.tipo_beca else None,
+    }
+
+
+def mask_account_number(value):
+    if not value:
+        return None
+    return "*" * max(0, len(value) - 4) + value[-4:]
 
 
 def document_json(d):

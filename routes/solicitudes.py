@@ -3,14 +3,16 @@ from decimal import Decimal
 from uuid import uuid4
 
 from flask import Blueprint, g, jsonify, request
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
-from api import admin_can_access_student, current_admin_scope, body, error, require_auth, require_student, student_json
+from api import admin_can_access_student, current_admin_scope, body, error, require_admin_role, require_auth, require_student, student_json
+from bank_accounts import sync_legacy_account
 from extensions import db
-from models import Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoDocumento
+from models import Administrador, Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoDocumento
 from routes.documento import safe_upload_path, validate_upload
 from routes.estudiantes import validate_student_payload
+from review_workflow import eligible_reviewers, record_assignment
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
 
 bp = Blueprint("solicitudes", __name__)
@@ -46,6 +48,11 @@ def json_safe(value):
 
 
 def solicitud_json(row, include_student=False):
+    application_data = row.datos if isinstance(row.datos, dict) else {}
+    application_data = {
+        key: value for key, value in application_data.items()
+        if key not in {"banco", "tipo_cuenta_bancaria", "numero_cuenta", "titular_cuenta"}
+    }
     result = {
         "id": row.id,
         "estudiante_id": row.estudiante_id,
@@ -63,7 +70,7 @@ def solicitud_json(row, include_student=False):
         "convocatoria": row.convocatoria,
         "estado": row.estado,
         "observaciones_admin": row.observaciones_admin,
-        "datos": row.datos,
+        "datos": application_data,
         "fecha_solicitud": row.fecha_solicitud.isoformat() if row.fecha_solicitud else None,
         "fecha_actualizacion": row.fecha_actualizacion.isoformat() if row.fecha_actualizacion else None,
         "documentos": [
@@ -89,7 +96,7 @@ def _profile_data(student):
     return {
         column.name: json_safe(getattr(student, column.name))
         for column in Estudiante.__table__.columns
-        if column.name != "id"
+        if column.name not in {"id", "banco", "tipo_cuenta_bancaria", "numero_cuenta", "titular_cuenta"}
     }
 
 
@@ -204,6 +211,8 @@ def _save_application(student, incoming_data, existing=None, complete=False):
     snapshot = dict(previous_data) if isinstance(previous_data, dict) else {}
     snapshot.update(json_safe(incoming_data))
     snapshot.update(json_safe(values))
+    for sensitive_field in ("banco", "tipo_cuenta_bancaria", "numero_cuenta", "titular_cuenta"):
+        snapshot.pop(sensitive_field, None)
     snapshot["programa_campos"] = program_fields
     if existing:
         if "convocatoria" in incoming_data:
@@ -229,6 +238,9 @@ def _save_application(student, incoming_data, existing=None, complete=False):
 
     for field, value in values.items():
         setattr(student, field, value)
+    sync_error = sync_legacy_account(student, values)
+    if sync_error:
+        return None, error(sync_error, 400)
     return row, None
 
 
@@ -513,6 +525,101 @@ def listar_solicitudes():
                                  SolicitudBeca.junior_asignado_id == g.auth_claims["admin_id"]))
     rows = query.order_by(SolicitudBeca.fecha_solicitud.desc(), SolicitudBeca.id.desc()).all()
     return jsonify([solicitud_json(row, include_student=True) for row in rows])
+
+
+@bp.get("/solicitudes/en-revision")
+@require_admin_role("senior")
+def listar_trabajo_junior():
+    """Lista el trabajo abierto de Juniors dentro del alcance del Senior."""
+    scope = current_admin_scope()
+    if not scope:
+        return error("Tu cuenta administrativa no tiene un centro de atención asignado.", 403)
+    center_id, province, extent = scope
+    query = (db.session.query(SolicitudBeca)
+             .join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
+             .filter(SolicitudBeca.estado == "en_revision"))
+    if extent == "provincia":
+        query = (query.join(CentroAtencion, Estudiante.centro_atencion_id == CentroAtencion.id)
+                 .filter(CentroAtencion.provincia == province))
+    else:
+        query = query.filter(Estudiante.centro_atencion_id == center_id)
+
+    rows = query.order_by(SolicitudBeca.fecha_solicitud.asc(), SolicitudBeca.id.asc()).all()
+    workloads = dict(
+        db.session.query(SolicitudBeca.junior_asignado_id, func.count(SolicitudBeca.id))
+        .filter(SolicitudBeca.estado == "en_revision")
+        .group_by(SolicitudBeca.junior_asignado_id).all()
+    )
+
+    eligible_by_center = {}
+    result = []
+    for row in rows:
+        center_id = row.estudiante.centro_atencion_id
+        if center_id not in eligible_by_center:
+            eligible_by_center[center_id] = eligible_reviewers(row.estudiante, "junior")
+        reviewers = [reviewer for reviewer in eligible_by_center[center_id]
+                     if reviewer.id != row.junior_asignado_id]
+        reviewers.sort(key=lambda reviewer: (workloads.get(reviewer.id, 0), reviewer.id))
+        item = solicitud_json(row, include_student=True)
+        item["revisores_disponibles"] = [{
+            "id": reviewer.id,
+            "usuario": reviewer.usuario,
+            "nombre_completo": reviewer.nombre_completo,
+            "carga_abierta": workloads.get(reviewer.id, 0),
+        } for reviewer in reviewers]
+        result.append(item)
+    return jsonify(result)
+
+
+@bp.patch("/solicitudes/<int:application_id>/junior")
+@require_admin_role("senior")
+def reasignar_junior(application_id):
+    row = (db.session.query(SolicitudBeca).filter_by(id=application_id)
+           .with_for_update().one_or_none())
+    if not row:
+        return error("Solicitud no encontrada.", 404)
+    if row.estado != "en_revision":
+        return error("Solo se puede reasignar una solicitud que esté en revisión por un Junior.", 409)
+    if not admin_can_access_student(row.estudiante):
+        return error("No tienes acceso a solicitudes de otro centro o provincia.", 403)
+
+    data = body()
+    new_reviewer_id = data.get("junior_id") if data else None
+    if type(new_reviewer_id) is not int or new_reviewer_id <= 0:
+        return error("Indique el junior_id de un administrador Junior disponible.", 400)
+    if row.junior_asignado_id == new_reviewer_id:
+        return error("La solicitud ya está asignada a ese Junior.", 409)
+
+    reason = data.get("motivo")
+    if reason is not None and (not isinstance(reason, str) or len(reason.strip()) > 500):
+        return error("El motivo debe ser texto de hasta 500 caracteres.", 400)
+
+    # Bloquea la cuenta elegida y vuelve a validar su disponibilidad en el servidor.
+    reviewer = (db.session.query(Administrador).filter_by(id=new_reviewer_id)
+                .with_for_update().one_or_none())
+    excluded = {row.junior_asignado_id} if row.junior_asignado_id is not None else set()
+    eligible = eligible_reviewers(row.estudiante, "junior", exclude_ids=excluded)
+    if not reviewer or all(candidate.id != reviewer.id for candidate in eligible):
+        return error("El Junior seleccionado no está disponible, está de vacaciones o no atiende esta solicitud.", 409)
+
+    record_assignment(
+        row,
+        "junior",
+        reviewer.id,
+        actor_id=g.auth_claims["admin_id"],
+        reason=(reason.strip() if isinstance(reason, str) and reason.strip()
+                else "Reasignación manual por un administrador Senior"),
+    )
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return error("No se pudo reasignar la solicitud por un conflicto con los datos.", 409)
+
+    return jsonify({
+        "mensaje": "Solicitud reasignada correctamente.",
+        "solicitud": solicitud_json(row, include_student=True),
+    })
 
 
 @bp.patch("/solicitudes/<int:application_id>")

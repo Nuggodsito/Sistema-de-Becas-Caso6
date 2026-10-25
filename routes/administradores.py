@@ -14,6 +14,23 @@ from review_workflow import admin_availability, bogota_now, is_on_vacation, proc
 bp = Blueprint("administradores", __name__)
 
 
+def senior_office_id():
+    senior = db.session.get(Administrador, g.auth_claims["admin_id"])
+    return senior.centro_atencion_id if senior and senior.rol == "senior" else None
+
+
+def senior_office_admin(admin_id):
+    office_id = senior_office_id()
+    if office_id is None:
+        return None, error("Tu cuenta Senior no tiene una oficina de trabajo asignada.", 403)
+    admin = db.session.get(Administrador, admin_id)
+    if not admin:
+        return None, error("Administrador no encontrado.", 404)
+    if admin.centro_atencion_id != office_id:
+        return None, error("Solo puedes administrar cuentas de tu misma oficina de trabajo.", 403)
+    return admin, None
+
+
 @bp.get("/centros-atencion")
 def listar_centros_atencion():
     rows = (db.session.query(CentroAtencion).filter_by(activo=True)
@@ -27,7 +44,9 @@ def listar_centros_atencion():
 @bp.get("/administradores")
 @require_admin_role("senior")
 def listar_administradores():
-    rows = db.session.query(Administrador).order_by(Administrador.nombre_completo, Administrador.usuario).all()
+    office_id = senior_office_id()
+    rows = (db.session.query(Administrador)
+            .order_by(Administrador.nombre_completo, Administrador.usuario).all())
     workload = dict(db.session.query(SolicitudBeca.junior_asignado_id, func.count(SolicitudBeca.id))
                     .filter(SolicitudBeca.estado == "en_revision")
                     .group_by(SolicitudBeca.junior_asignado_id).all())
@@ -39,6 +58,7 @@ def listar_administradores():
         "nombre_completo": row.nombre_completo, "rol": row.rol,
         "alcance": row.alcance, "centro_atencion_id": row.centro_atencion_id,
         "centro_atencion": row.centro_atencion.nombre if row.centro_atencion else None,
+        "misma_oficina": office_id is not None and row.centro_atencion_id == office_id,
         "activo": row.activo,
         "en_vacaciones": is_on_vacation(row.id),
         "carga_abierta": (workload if row.rol == "junior" else senior_workload).get(row.id, 0),
@@ -55,8 +75,12 @@ def mi_disponibilidad():
 @bp.get("/administradores/ausencias")
 @require_admin_role("senior")
 def listar_ausencias():
+    office_id = senior_office_id()
+    if office_id is None:
+        return jsonify([])
     rows = (db.session.query(AusenciaAdministrador)
             .join(Administrador, AusenciaAdministrador.administrador_id == Administrador.id)
+            .filter(Administrador.centro_atencion_id == office_id)
             .order_by(AusenciaAdministrador.fecha_inicio.desc(), AusenciaAdministrador.id.desc()).all())
     return jsonify([{
         "id": row.id,
@@ -74,9 +98,9 @@ def listar_ausencias():
 @bp.post("/administradores/<int:admin_id>/vacaciones")
 @require_admin_role("senior")
 def programar_vacaciones(admin_id):
-    admin = db.session.get(Administrador, admin_id)
-    if not admin:
-        return error("Administrador no encontrado.", 404)
+    admin, scope_error = senior_office_admin(admin_id)
+    if scope_error:
+        return scope_error
     if not admin.activo:
         return error("No se pueden programar vacaciones para una cuenta inactiva.", 409)
 
@@ -135,15 +159,16 @@ def actualizar_estado_cuenta(admin_id):
     data = body()
     if not data or type(data.get("activo")) is not bool:
         return error("Indique activo como valor booleano.", 400)
-    admin = db.session.get(Administrador, admin_id)
-    if not admin:
-        return error("Administrador no encontrado.", 404)
+    admin, scope_error = senior_office_admin(admin_id)
+    if scope_error:
+        return scope_error
     if admin.id == g.auth_claims["admin_id"] and not data["activo"]:
         return error("No puedes inactivar tu propia cuenta.", 409)
     if admin.activo and not data["activo"] and admin.rol == "senior":
         other_active_senior = db.session.query(Administrador.id).filter(
             Administrador.rol == "senior",
             Administrador.activo.is_(True),
+            Administrador.centro_atencion_id == admin.centro_atencion_id,
             Administrador.id != admin.id,
         ).first()
         if not other_active_senior:
@@ -164,6 +189,9 @@ def cancelar_vacaciones(absence_id):
     absence = db.session.get(AusenciaAdministrador, absence_id)
     if not absence:
         return error("Ausencia no encontrada.", 404)
+    _, scope_error = senior_office_admin(absence.administrador_id)
+    if scope_error:
+        return scope_error
     if absence.estado == "cancelada":
         return error("La ausencia ya estaba cancelada.", 409)
     absence.estado = "cancelada"

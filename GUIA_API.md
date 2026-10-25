@@ -258,3 +258,24 @@ La última migración comprueba primero que no existan estudiantes con más de u
 La migración de roles incluye un `INSERT ... ON CONFLICT` idempotente para cargar los centros descritos en el catálogo entregado. La migración `20261020_senior_assignment.sql` agrega el campo de asignación del Senior y asigna las solicitudes que ya estén esperando aprobación, si existe un Senior elegible. Los registros anteriores de estudiantes y administradores no se asignan automáticamente: la residencia no basta para inferir qué oficina atiende al estudiante. Asigna los centros reales de las fichas existentes y registra al menos un Admin Senior por centro o provincia antes de remitir solicitudes.
 
 Un estudiante puede tener como máximo una solicitud no rechazada, incluidos los borradores. Una solicitud rechazada permite crear otra. Una beca con estado `activa` bloquea la creación y el envío de solicitudes. Los índices únicos protegen en la base los límites de becas activas y solicitudes no rechazadas ante escrituras concurrentes. Los errores de conflicto se devuelven como HTTP `409` con JSON `{"error":"..."}`.
+# Pagos simulados y trazabilidad
+
+Antes de desplegar estos endpoints, ejecutar en Supabase
+`migrations/20261024_simulated_payment_traceability.sql`. El banco y el numero de
+cuenta usados por el proyecto son datos de demostracion: no se realiza ninguna
+transferencia ni se integra un proveedor bancario.
+
+| Metodo | Ruta | Acceso | Funcion |
+| --- | --- | --- | --- |
+| GET | `/pagos/gestion` | Admin Senior | Becas activas en su alcance, cuentas enmascaradas e historial de pagos. |
+| POST | `/pagos` | Admin Senior | Programa un pago pendiente para una beca activa y una cuenta bancaria activa. |
+| POST | `/pagos/{id}/simular` | Admin Senior | Cambia un pago pendiente a `pagado_simulado` o `fallido_simulado`; requiere `{"resultado":"exitoso"}` o `{"resultado":"fallido"}`. |
+| POST | `/pagos/{id}/cancelar` | Admin Senior | Cancela un pago pendiente. |
+| GET | `/estudiante/cuenta-bancaria` | Estudiante | Consulta su cuenta activa con numero enmascarado. |
+| PUT | `/estudiante/cuenta-bancaria` | Estudiante | Crea o reemplaza su cuenta; la version previa se conserva inactiva. |
+| GET | `/estudiante/pagos` | Estudiante | Consulta el historial propio, sin exponer el numero completo de cuenta. |
+
+El endpoint heredado `PATCH /pagos/{id}/estado` ya no permite cambiar estados
+manualmente y responde `410`; se debe usar la simulacion o cancelacion para
+que quede un evento en `historial_pagos`. Las respuestas muestran solo los
+ultimos cuatro caracteres del numero de cuenta.

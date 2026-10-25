@@ -10,5 +10,7 @@ from .documento import Documento
 from .cuenta_estudiante import CuentaEstudiante
 from .solicitud_beca import SolicitudBeca
 from .ausencia_administrador import AusenciaAdministrador, HistorialAsignacionSolicitud
+from .cuenta_bancaria_estudiante import CuentaBancariaEstudiante
+from .historial_pago import HistorialPago
 
-__all__ = ["Universidad", "CentroAtencion", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca", "AusenciaAdministrador", "HistorialAsignacionSolicitud"]
+__all__ = ["Universidad", "CentroAtencion", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca", "AusenciaAdministrador", "HistorialAsignacionSolicitud", "CuentaBancariaEstudiante", "HistorialPago"]
