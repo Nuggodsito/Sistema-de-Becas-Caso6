@@ -324,9 +324,10 @@ class SolicitudRoutesTest(unittest.TestCase):
         junior_headers = {"Authorization": f"Bearer {issue_token(absent_junior)}"}
         senior_headers = {"Authorization": f"Bearer {issue_token(senior)}"}
 
+        today = bogota_now().date().isoformat()
         response = self.client.post(
             f"/administradores/{absent_junior.id}/vacaciones",
-            json={"fecha_inicio": date.today().isoformat(), "fecha_fin": date.today().isoformat()},
+            json={"fecha_inicio": today, "fecha_fin": today},
             headers=senior_headers,
         )
 
