@@ -252,6 +252,7 @@ La última migración comprueba primero que no existan estudiantes con más de u
 - `POST /estudiante/solicitudes/{id}/enviar`: recibe `{}`; valida los campos y documentos requeridos antes de pasar a `en_revision`.
 - `GET /solicitudes`: requiere administrador con centro asignado y devuelve solicitudes solo de su centro o provincia según su alcance.
 - `PATCH /solicitudes/{id}`: Junior puede mantener `en_revision`, marcar `requiere_cambios` o remitir como `pendiente_aprobacion`. Al remitir, el backend asigna la solicitud al Admin Senior elegible del centro o provincia con menos solicitudes pendientes. Si no hay Senior elegible, responde HTTP `409` con `no hay ningun administrador senior para esta region` y conserva el estado `en_revision`. Solo el Senior asignado puede aprobar o rechazarla; `GET /solicitudes` incluye `senior_asignado_id` y el objeto `senior_asignado`.
+- Al aprobar, el Senior crea en la misma transacción una beca activa asociada al tipo seleccionado; así aparece en `GET /pagos/gestion`. La migración `20261027_approved_requests_create_scholarships.sql` agrega la relación y recupera las solicitudes que ya estaban aprobadas. Ejecútala en Supabase antes de desplegar este backend.
 - `PATCH /documentos/{id}/estado`: Junior puede marcar documentos como `verificado` solo dentro de su alcance.
 - `GET /documentos/{id}/archivo`: permite a los administradores abrir el archivo asociado a una solicitud de su alcance.
 
@@ -271,11 +272,19 @@ transferencia ni se integra un proveedor bancario.
 | POST | `/pagos` | Admin Senior | Programa un pago pendiente para una beca activa y una cuenta bancaria activa. |
 | POST | `/pagos/{id}/simular` | Admin Senior | Cambia un pago pendiente a `pagado_simulado` o `fallido_simulado`; requiere `{"resultado":"exitoso"}` o `{"resultado":"fallido"}`. |
 | POST | `/pagos/{id}/cancelar` | Admin Senior | Cancela un pago pendiente. |
-| GET | `/estudiante/cuenta-bancaria` | Estudiante | Consulta su cuenta activa con numero enmascarado. |
-| PUT | `/estudiante/cuenta-bancaria` | Estudiante | Crea o reemplaza su cuenta; la version previa se conserva inactiva. |
+| GET | `/estudiante/cuenta-bancaria` | Estudiante | Consulta su cuenta activa, estado de certificación y número enmascarado. |
+| POST | `/estudiante/cuenta-bancaria` | Estudiante | Registra/actualiza cuenta y sube certificación bancaria PDF (máx. 10 MB); el banco es texto libre. |
+| GET | `/estudiante/cuenta-bancaria/certificacion` | Estudiante | Descarga su certificación PDF. |
+| DELETE | `/estudiante/cuenta-bancaria/certificacion` | Estudiante | Elimina el archivo y reinicia su revisión. |
+| GET | `/estudiantes/{id}/cuenta-bancaria/certificacion` | Admin Senior | Descarga certificación del estudiante dentro de su alcance. |
+| PATCH | `/estudiantes/{id}/cuenta-bancaria/revision` | Admin Senior | Revisa certificación: estado `verificada` o `rechazada`; admite observación. |
+| PUT | `/estudiante/cuenta-bancaria` | Estudiante | Compatibilidad heredada para datos de cuenta; los pagos requieren certificación verificada por un Senior. |
 | GET | `/estudiante/pagos` | Estudiante | Consulta el historial propio, sin exponer el numero completo de cuenta. |
 
 El endpoint heredado `PATCH /pagos/{id}/estado` ya no permite cambiar estados
 manualmente y responde `410`; se debe usar la simulacion o cancelacion para
 que quede un evento en `historial_pagos`. Las respuestas muestran solo los
 ultimos cuatro caracteres del numero de cuenta.
+
+
+La migración migrations/20261027_student_bank_certification.sql agrega confirmación de titular único y trazabilidad de revisión. Ejecútala en Supabase antes de desplegar estos endpoints. La programación de pagos retorna 409 hasta que la certificación esté verificada por un Senior.

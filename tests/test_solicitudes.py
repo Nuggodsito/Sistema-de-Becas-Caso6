@@ -296,6 +296,73 @@ class SolicitudRoutesTest(unittest.TestCase):
         self.assertEqual(sent.status_code, 200, sent.json)
         self.assertEqual(sent.json["estado"], "en_revision")
 
+    def test_senior_approval_creates_active_scholarship_for_payments(self):
+        student_id, _ = self.create_student("approved-scholarship")
+        senior_headers = self.create_admin_headers(role="senior", suffix="senior-approves")
+        senior_id = db.session.query(Administrador).filter_by(usuario="senior-approves").one().id
+        application = SolicitudBeca(
+            estudiante_id=student_id,
+            senior_asignado_id=senior_id,
+            programa_solicitado="concurso_primaria",
+            convocatoria="convocatoria-aprobada",
+            estado="pendiente_aprobacion",
+            datos={},
+        )
+        db.session.add(application)
+        db.session.commit()
+
+        approved = self.client.patch(
+            f"/solicitudes/{application.id}",
+            json={"estado": "aprobada"},
+            headers=senior_headers,
+        )
+
+        self.assertEqual(approved.status_code, 200, approved.json)
+        scholarship = db.session.query(Beca).filter_by(solicitud_id=application.id).one()
+        self.assertEqual(scholarship.estado, "activa")
+        self.assertEqual(scholarship.estudiante_id, student_id)
+        self.assertEqual(scholarship.tipo_beca.nombre, "Concurso General — Primaria")
+        self.assertEqual(approved.json["beca"]["id"], scholarship.id)
+
+        payments = self.client.get("/pagos/gestion", headers=senior_headers)
+        self.assertEqual(payments.status_code, 200, payments.json)
+        visible = [row for row in payments.json["becas_activas"]
+                   if row["estudiante"]["id"] == student_id]
+        self.assertEqual(len(visible), 1)
+        self.assertEqual(visible[0]["beca"]["id"], scholarship.id)
+
+    def test_senior_cannot_approve_if_student_already_has_active_scholarship(self):
+        student_id, _ = self.create_student("already-awarded")
+        senior_headers = self.create_admin_headers(role="senior", suffix="senior-duplicate-award")
+        senior_id = db.session.query(Administrador).filter_by(usuario="senior-duplicate-award").one().id
+        db.session.add(Beca(
+            estudiante_id=student_id,
+            tipo_beca_id=self.scholarship_type.id,
+            fecha_otorgamiento=bogota_now().date(),
+            estado="activa",
+        ))
+        application = SolicitudBeca(
+            estudiante_id=student_id,
+            senior_asignado_id=senior_id,
+            programa_solicitado="concurso_primaria",
+            convocatoria="convocatoria-duplicate",
+            estado="pendiente_aprobacion",
+            datos={},
+        )
+        db.session.add(application)
+        db.session.commit()
+
+        rejected = self.client.patch(
+            f"/solicitudes/{application.id}",
+            json={"estado": "aprobada"},
+            headers=senior_headers,
+        )
+
+        self.assertEqual(rejected.status_code, 409)
+        db.session.refresh(application)
+        self.assertEqual(application.estado, "pendiente_aprobacion")
+        self.assertEqual(db.session.query(Beca).filter_by(estudiante_id=student_id, estado="activa").count(), 1)
+
     def test_vacation_reassigns_open_work_and_keeps_reviewer_read_only(self):
         absent_junior = Administrador(
             usuario="junior-away", contrasena_hash=generate_password_hash("test-password"), rol="junior",

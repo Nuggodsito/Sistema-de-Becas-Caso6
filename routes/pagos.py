@@ -1,7 +1,8 @@
 from datetime import datetime
+from uuid import uuid4
 from decimal import Decimal, InvalidOperation
 
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, g, jsonify, request, send_file
 
 from api import (admin_can_access_student, body, error, mask_account_number,
                  parse_date, payment_json, require_admin_role, require_auth,
@@ -9,6 +10,10 @@ from api import (admin_can_access_student, body, error, mask_account_number,
 from extensions import db
 from models import (Administrador, Beca, CuentaBancariaEstudiante, Estudiante,
                     HistorialPago, Pago)
+
+from review_workflow import bogota_now
+from routes.documento import safe_upload_path, validate_upload
+from werkzeug.utils import secure_filename
 
 bp = Blueprint("pagos", __name__)
 
@@ -33,9 +38,20 @@ def _record(pago, old_state, new_state, note=None):
 def _student_account(account):
     if not account:
         return None
-    return {"id": account.id, "banco": account.banco, "tipo_cuenta": account.tipo_cuenta,
-            "titular": account.titular, "numero_mascara": mask_account_number(account.numero_cuenta)}
-
+    return {
+        "id": account.id,
+        "banco": account.banco,
+        "tipo_cuenta": account.tipo_cuenta,
+        "titular": account.titular,
+        "numero_mascara": mask_account_number(account.numero_cuenta),
+        "titular_unico_confirmado": account.titular_unico_confirmado,
+        "certificacion_estado": account.certificacion_estado,
+        "certificacion_nombre_archivo": account.certificacion_nombre_archivo,
+        "certificacion_disponible": bool(account.certificacion_ruta),
+        "certificacion_fecha_revision": account.certificacion_fecha_revision.isoformat()
+            if account.certificacion_fecha_revision else None,
+        "certificacion_observacion": account.certificacion_observacion,
+    }
 
 @bp.get("/pagos/gestion")
 @require_admin_role("senior")
@@ -85,6 +101,8 @@ def crear():
                .filter_by(estudiante_id=scholarship.estudiante_id, estado="activa").first())
     if not account:
         return error("El estudiante debe registrar una cuenta bancaria activa antes de programar pagos.", 409)
+    if not account.titular_unico_confirmado or account.certificacion_estado != "verificada":
+        return error("El estudiante debe presentar una certificacion bancaria aprobada por un administrador Senior antes de programar pagos.", 409)
     p = Pago(beca_id=scholarship.id, cuenta_bancaria_id=account.id, monto=amount,
              fecha_pago=pay_date, periodo=period.strip() if period else None,
              estado="pendiente", creado_por_id=g.auth_claims["admin_id"])
@@ -172,6 +190,82 @@ def obtener_cuenta_estudiante():
     return jsonify(_student_account(account))
 
 
+@bp.post("/estudiante/cuenta-bancaria")
+@require_student
+def guardar_cuenta_con_certificacion():
+    data = request.form
+    keys = ("banco", "tipo_cuenta", "numero_cuenta", "titular")
+    if any(not isinstance(data.get(key), str) or not data[key].strip() for key in keys):
+        return error("Complete banco, tipo, numero de cuenta y titular.", 400)
+    limits = dict(zip(keys, (100, 30, 50, 150)))
+    if any(len(data[key].strip()) > limits[key] for key in keys):
+        return error("Uno o mas datos de la cuenta superan el limite permitido.", 400)
+    if data["tipo_cuenta"].strip() not in {"ahorro", "corriente", "otro"}:
+        return error("tipo_cuenta debe ser ahorro, corriente u otro.", 400)
+    if data.get("titular_unico_confirmado") != "true":
+        return error("Confirme que usted es el unico titular de la cuenta.", 400)
+
+    upload = request.files.get("certificacion")
+    if not upload or not upload.filename:
+        return error("Adjunta la certificacion bancaria original en PDF.", 400)
+    extension, upload_error = validate_upload(upload)
+    if upload_error:
+        return upload_error
+    if extension != "pdf":
+        return error("La certificacion bancaria debe ser un archivo PDF original.", 400)
+    original_name = secure_filename(upload.filename or "")[:255]
+    if not original_name:
+        return error("El nombre del archivo PDF no es valido.", 400)
+
+    student_id = g.auth_claims.get("student_id")
+    old = (db.session.query(CuentaBancariaEstudiante)
+           .filter_by(estudiante_id=student_id, estado="activa").first())
+    same_account = bool(old and all(getattr(old, key) == data[key].strip() for key in keys))
+    replaced_file = safe_upload_path(old.certificacion_ruta) if same_account and old.certificacion_ruta else None
+    if same_account and old.certificacion_ruta and replaced_file is None:
+        return error("La ruta de la certificacion guardada no es valida.", 400)
+
+    stored_name = f"{uuid4().hex}.pdf"
+    destination = safe_upload_path(stored_name)
+    if destination is None:
+        return error("No se pudo preparar la ruta de almacenamiento del PDF.", 500)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    upload.save(destination)
+
+    if same_account:
+        account = old
+    else:
+        if old:
+            old.estado = "inactiva"
+            old.fecha_actualizacion = datetime.now()
+        account = CuentaBancariaEstudiante(
+            estudiante_id=student_id,
+            banco=data["banco"].strip(),
+            tipo_cuenta=data["tipo_cuenta"].strip(),
+            numero_cuenta=data["numero_cuenta"].strip(),
+            titular=data["titular"].strip(),
+            estado="activa",
+        )
+        db.session.add(account)
+    account.titular_unico_confirmado = True
+    account.certificacion_ruta = stored_name
+    account.certificacion_nombre_archivo = original_name
+    account.certificacion_estado = "pendiente_revision"
+    account.certificacion_fecha_revision = None
+    account.certificacion_revisada_por_id = None
+    account.certificacion_observacion = None
+    account.fecha_actualizacion = datetime.now()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        destination.unlink(missing_ok=True)
+        raise
+    if replaced_file:
+        replaced_file.unlink(missing_ok=True)
+    return jsonify(_student_account(account)), 201
+
+
 @bp.put("/estudiante/cuenta-bancaria")
 @require_student
 def actualizar_cuenta_estudiante():
@@ -179,6 +273,8 @@ def actualizar_cuenta_estudiante():
     keys = ("banco", "tipo_cuenta", "numero_cuenta", "titular")
     if not data or any(not isinstance(data.get(key), str) or not data[key].strip() for key in keys):
         return error("Indica banco, tipo de cuenta, numero de cuenta y titular.", 400)
+    if data.get("titular_unico_confirmado") is not True:
+        return error("Confirme que usted es el unico titular de la cuenta.", 400)
     limits = dict(zip(keys, (100, 30, 50, 150)))
     if any(len(data[key].strip()) > limits[key] for key in keys):
         return error("Uno o mas datos de la cuenta superan el limite permitido.", 400)
@@ -188,6 +284,9 @@ def actualizar_cuenta_estudiante():
     old = (db.session.query(CuentaBancariaEstudiante)
            .filter_by(estudiante_id=student_id, estado="activa").first())
     if old and all(getattr(old, key) == data[key].strip() for key in keys):
+        if not old.titular_unico_confirmado:
+            old.titular_unico_confirmado = True
+            db.session.commit()
         return jsonify(_student_account(old))
     if old:
         old.estado = "inactiva"
@@ -196,7 +295,92 @@ def actualizar_cuenta_estudiante():
         estudiante_id=student_id,
         banco=data["banco"].strip(), tipo_cuenta=data["tipo_cuenta"].strip(),
         numero_cuenta=data["numero_cuenta"].strip(), titular=data["titular"].strip(), estado="activa",
+        titular_unico_confirmado=True, certificacion_estado="faltante",
     )
     db.session.add(account)
     db.session.commit()
     return jsonify(_student_account(account)), 201
+
+
+@bp.delete("/estudiante/cuenta-bancaria/certificacion")
+@require_student
+def eliminar_certificacion_estudiante():
+    student_id = g.auth_claims.get("student_id")
+    account = (db.session.query(CuentaBancariaEstudiante)
+               .filter_by(estudiante_id=student_id, estado="activa").first())
+    if not account or not account.certificacion_ruta:
+        return error("No hay una certificacion bancaria cargada.", 404)
+    path = safe_upload_path(account.certificacion_ruta)
+    if path is None:
+        return error("La ruta de la certificacion guardada no es valida.", 400)
+    account.certificacion_ruta = None
+    account.certificacion_nombre_archivo = None
+    account.certificacion_estado = "faltante"
+    account.certificacion_fecha_revision = None
+    account.certificacion_revisada_por_id = None
+    account.certificacion_observacion = None
+    account.fecha_actualizacion = datetime.now()
+    db.session.commit()
+    path.unlink(missing_ok=True)
+    return jsonify(_student_account(account))
+
+
+@bp.get("/estudiante/cuenta-bancaria/certificacion")
+@require_student
+def descargar_certificacion_estudiante():
+    student_id = g.auth_claims.get("student_id")
+    account = (db.session.query(CuentaBancariaEstudiante)
+               .filter_by(estudiante_id=student_id, estado="activa").first())
+    return _send_bank_certificate(account)
+
+
+def _send_bank_certificate(account):
+    if not account or not account.certificacion_ruta:
+        return error("No hay una certificacion bancaria cargada.", 404)
+    path = safe_upload_path(account.certificacion_ruta)
+    if path is None or not path.is_file():
+        return error("No se encontro el archivo de certificacion bancaria.", 404)
+    return send_file(path, mimetype="application/pdf", as_attachment=True,
+                     download_name=account.certificacion_nombre_archivo or "certificacion_bancaria.pdf")
+
+
+@bp.get("/estudiantes/<int:student_id>/cuenta-bancaria/certificacion")
+@require_admin_role("senior")
+def descargar_certificacion_para_senior(student_id):
+    student = db.session.get(Estudiante, student_id)
+    if not student:
+        return error("Estudiante no encontrado.", 404)
+    if not admin_can_access_student(student):
+        return error("No tienes acceso a cuentas de otro centro o provincia.", 403)
+    account = (db.session.query(CuentaBancariaEstudiante)
+               .filter_by(estudiante_id=student_id, estado="activa").first())
+    return _send_bank_certificate(account)
+
+
+@bp.patch("/estudiantes/<int:student_id>/cuenta-bancaria/revision")
+@require_admin_role("senior")
+def revisar_certificacion_bancaria(student_id):
+    student = db.session.get(Estudiante, student_id)
+    if not student:
+        return error("Estudiante no encontrado.", 404)
+    if not admin_can_access_student(student):
+        return error("No tienes acceso a cuentas de otro centro o provincia.", 403)
+    account = (db.session.query(CuentaBancariaEstudiante)
+               .filter_by(estudiante_id=student_id, estado="activa").first())
+    if not account or not account.certificacion_ruta or not account.titular_unico_confirmado:
+        return error("El estudiante debe cargar su certificacion y confirmar titularidad unica.", 409)
+    if account.certificacion_estado != "pendiente_revision":
+        return error("La certificacion no esta pendiente de revision.", 409)
+    data = body()
+    if not data or data.get("estado") not in {"verificada", "rechazada"}:
+        return error("estado debe ser verificada o rechazada.", 400)
+    observation = data.get("observacion")
+    if observation is not None and (not isinstance(observation, str) or len(observation) > 1000):
+        return error("La observacion debe ser texto de hasta 1000 caracteres.", 400)
+    account.certificacion_estado = data["estado"]
+    account.certificacion_fecha_revision = bogota_now()
+    account.certificacion_revisada_por_id = g.auth_claims["admin_id"]
+    account.certificacion_observacion = observation.strip() or None if isinstance(observation, str) else None
+    account.fecha_actualizacion = datetime.now()
+    db.session.commit()
+    return jsonify(_student_account(account))

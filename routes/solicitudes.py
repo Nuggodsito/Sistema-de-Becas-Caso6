@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -9,10 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from api import admin_can_access_student, current_admin_scope, body, error, require_admin_role, require_auth, require_student, student_json
 from bank_accounts import sync_legacy_account
 from extensions import db
-from models import Administrador, Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoDocumento
+from models import Administrador, Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoBeca, TipoDocumento
 from routes.documento import safe_upload_path, validate_upload
 from routes.estudiantes import validate_student_payload
-from review_workflow import eligible_reviewers, record_assignment
+from review_workflow import bogota_now, eligible_reviewers, record_assignment
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
 
 bp = Blueprint("solicitudes", __name__)
@@ -34,6 +36,25 @@ ALLOWED_INTERNATIONAL_MODES = {
 def programas_beca():
     return jsonify(PROGRAMS)
 
+
+def normalized_program_name(value):
+    decomposed = unicodedata.normalize("NFKD", value)
+    without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", without_accents.casefold()).split())
+
+
+def find_or_create_scholarship_type(program_id):
+    program = next((item for item in PROGRAMS if item["id"] == program_id), None)
+    if not program:
+        return None
+    normalized_name = normalized_program_name(program["nombre"])
+    for scholarship_type in db.session.query(TipoBeca).all():
+        if normalized_program_name(scholarship_type.nombre) == normalized_name:
+            return scholarship_type
+    scholarship_type = TipoBeca(nombre=program["nombre"])
+    db.session.add(scholarship_type)
+    db.session.flush()
+    return scholarship_type
 
 def json_safe(value):
     if isinstance(value, dict):
@@ -328,7 +349,7 @@ def _create_request(complete):
     except IntegrityError:
         db.session.rollback()
         return error("Ya existe una solicitud no rechazada para este estudiante.", 409)
-    return jsonify(solicitud_json(row)), 201
+        return jsonify(solicitud_json(row)), 201
 
 
 @bp.post("/estudiante/solicitudes")
@@ -426,7 +447,7 @@ def enviar_solicitud(application_id):
     except IntegrityError:
         db.session.rollback()
         return error("No se pudo enviar la solicitud por un conflicto con los datos existentes.", 409)
-    return jsonify(solicitud_json(row))
+        return jsonify(solicitud_json(row))
 @bp.post("/estudiante/solicitudes/<int:application_id>/documentos")
 @require_student
 def subir_documento_solicitud(application_id):
@@ -674,6 +695,24 @@ def actualizar_solicitud(application_id):
     observation = payload.get("observaciones_admin")
     if observation is not None and (not isinstance(observation, str) or len(observation) > 2000):
         return error("Las observaciones deben ser texto de hasta 2000 caracteres.", 400)
+    awarded_scholarship = None
+    if role == "senior" and requested_state == "aprobada":
+        active_scholarship = db.session.query(Beca).filter_by(
+            estudiante_id=row.estudiante_id, estado="activa",
+        ).first()
+        if active_scholarship:
+            return error("El estudiante ya tiene una beca activa; no se puede aprobar otra.", 409)
+        scholarship_type = find_or_create_scholarship_type(row.programa_solicitado)
+        if not scholarship_type:
+            return error("El programa de la solicitud no está definido en el catálogo de becas.", 409)
+        awarded_scholarship = Beca(
+            estudiante_id=row.estudiante_id,
+            tipo_beca_id=scholarship_type.id,
+            fecha_otorgamiento=bogota_now().date(),
+            estado="activa",
+            solicitud_id=row.id,
+        )
+        db.session.add(awarded_scholarship)
     row.estado = payload["estado"]
     row.observaciones_admin = observation.strip() or None if isinstance(observation, str) else None
     try:
@@ -681,4 +720,11 @@ def actualizar_solicitud(application_id):
     except IntegrityError:
         db.session.rollback()
         return error("No se pudo actualizar la solicitud por un conflicto con los datos existentes.", 409)
-    return jsonify(solicitud_json(row))
+    response_data = solicitud_json(row)
+    if awarded_scholarship:
+        response_data["beca"] = {
+            "id": awarded_scholarship.id,
+            "tipo_beca": awarded_scholarship.tipo_beca.nombre,
+            "estado": awarded_scholarship.estado,
+        }
+    return jsonify(response_data)
