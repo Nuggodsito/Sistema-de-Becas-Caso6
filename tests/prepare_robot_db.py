@@ -4,7 +4,13 @@ This deliberately refuses remote hosts and any database other than robot-test.
 It must never be pointed at Supabase or another shared environment.
 """
 import os
+from pathlib import Path
+import sys
 from urllib.parse import unquote, urlparse
+
+# Running this file by path puts tests/ on sys.path; add the backend root so app/models resolve.
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BACKEND_ROOT))
 
 raw_url = os.environ.get("DATABASE_URL", "")
 parsed = urlparse(raw_url)
