@@ -1,96 +1,121 @@
 *** Settings ***
 Library    RequestsLibrary
-Library    OperatingSystem
-Suite Setup    Crear sesión API
+Library    Collections
+Library    String
+Suite Setup    Create Session    api    ${BASE_URL}
 Suite Teardown    Delete All Sessions
 
 *** Variables ***
-${BASE_URL}    %{API_BASE_URL=http://localhost:5000}
-${ADMIN_USER}    %{ROBOT_ADMIN_USER=}
-${ADMIN_PASSWORD}    %{ROBOT_ADMIN_PASSWORD=}
+${BASE_URL}    %{API_BASE_URL=http://127.0.0.1:5000}
+${SENIOR_USER}    %{ROBOT_ADMIN_USER=robot-senior}
+${SENIOR_PASSWORD}    %{ROBOT_ADMIN_PASSWORD=robot-ci-admin-password}
+${JUNIOR_USER}    robot-junior-a
+${JUNIOR_PASSWORD}    robot-ci-junior-password
+${STUDENT_USER}    %{ROBOT_STUDENT_USER=robot-student-3@example.test}
+${STUDENT_PASSWORD}    %{ROBOT_STUDENT_PASSWORD=robot-ci-student-password}
 
 *** Keywords ***
-Crear sesión API
-    Create Session    api    ${BASE_URL}
-
-Login token
-    Should Not Be Empty    ${ADMIN_USER}    Configura ROBOT_ADMIN_USER en el entorno
-    Should Not Be Empty    ${ADMIN_PASSWORD}    Configura ROBOT_ADMIN_PASSWORD en el entorno
-    ${payload}=    Create Dictionary    usuario=${ADMIN_USER}    contrasena=${ADMIN_PASSWORD}
+Login As
+    [Arguments]    ${user}    ${password}
+    ${payload}=    Create Dictionary    usuario=${user}    contrasena=${password}
     ${response}=    POST On Session    api    /auth/login    json=${payload}    expected_status=200
-    ${json}=    Set Variable    ${response.json()}
-    RETURN    ${json}[token]
+    RETURN    ${response.json()}[token]
+
+Bearer Headers
+    [Arguments]    ${token}
+    ${headers}=    Create Dictionary    Authorization=Bearer ${token}
+    RETURN    ${headers}
+
+Find Row By Key
+    [Arguments]    ${rows}    ${key}    ${value}
+    ${parts}=    Split String    ${key}    .
+    FOR    ${row}    IN    @{rows}
+        ${actual}=    Get From Dictionary    ${row}    ${parts}[0]
+        IF    len($parts) > 1
+            ${actual}=    Get From Dictionary    ${actual}    ${parts}[1]
+        END
+        IF    $actual == $value
+            RETURN    ${row}
+        END
+    END
+    Fail    No row found with ${key}=${value}
+
+Bogota Date
+    ${today}=    Evaluate    __import__('datetime').datetime.now(__import__('zoneinfo').ZoneInfo('America/Bogota')).date().isoformat()
+    RETURN    ${today}
 
 *** Test Cases ***
-Login exitoso
-    ${token}=    Login token
+Health and authentication are available
+    ${health}=    GET On Session    api    /health    expected_status=200
+    Should Be Equal    ${health.json()}[status]    ok
+    ${token}=    Login As    ${SENIOR_USER}    ${SENIOR_PASSWORD}
     Should Not Be Empty    ${token}
+    ${bad}=    Create Dictionary    usuario=missing-user    contrasena=wrong-password
+    POST On Session    api    /auth/login    json=${bad}    expected_status=401
 
-Login fallido
-    ${payload}=    Create Dictionary    usuario=usuario-invalido    contrasena=incorrecta
-    ${response}=    POST On Session    api    /auth/login    json=${payload}    expected_status=401
-    Should Be Equal    ${response.json()}[error]    Credenciales inválidas.
+Junior cannot access senior-only administration or payment management
+    ${token}=    Login As    ${JUNIOR_USER}    ${JUNIOR_PASSWORD}
+    ${headers}=    Bearer Headers    ${token}
+    GET On Session    api    /administradores    headers=${headers}    expected_status=403
+    GET On Session    api    /pagos/gestion    headers=${headers}    expected_status=403
 
-Rutas administrativas requieren token
-    ${response}=    GET On Session    api    /estudiantes    expected_status=401
-    Should Contain    ${response.json()}[error]    token
+Senior can manually reassign an application to an eligible Junior
+    ${token}=    Login As    ${SENIOR_USER}    ${SENIOR_PASSWORD}
+    ${headers}=    Bearer Headers    ${token}
+    ${response}=    GET On Session    api    /solicitudes/en-revision    headers=${headers}    expected_status=200
+    ${application}=    Find Row By Key    ${response.json()}    convocatoria    robot-manual-reassignment
+    ${application_id}=    Get From Dictionary    ${application}    id
+    ${admins}=    GET On Session    api    /administradores    headers=${headers}    expected_status=200
+    ${junior}=    Find Row By Key    ${admins.json()}    usuario    robot-junior-b
+    ${junior_id}=    Get From Dictionary    ${junior}    id
+    ${payload}=    Create Dictionary    junior_id=${junior_id}    motivo=Prueba automatizada CI
+    ${updated}=    PATCH On Session    api    /solicitudes/${application_id}/junior    json=${payload}    headers=${headers}    expected_status=200
+    Should Be Equal As Integers    ${updated.json()}[solicitud][junior_asignado_id]    ${junior_id}
 
-Registro de estudiante y cédula duplicada
-    ${token}=    Login token
-    ${headers}=    Create Dictionary    Authorization=Bearer ${token}
-    ${cedula}=    Evaluate    'ROBOT' + __import__('uuid').uuid4().hex[:12]
-    ${payload}=    Create Dictionary    cedula=${cedula}    nombre=Robot    apellido=Test
-    ${created}=    POST On Session    api    /estudiantes    json=${payload}    headers=${headers}    expected_status=201
-    Should Be Equal    ${created.json()}[cedula]    ${cedula}
-    ${duplicate}=    POST On Session    api    /estudiantes    json=${payload}    headers=${headers}    expected_status=409
-    Should Contain    ${duplicate.json()}[error]    cédula
+Vacation start automatically removes Junior from assignment eligibility
+    ${token}=    Login As    ${SENIOR_USER}    ${SENIOR_PASSWORD}
+    ${headers}=    Bearer Headers    ${token}
+    ${admins}=    GET On Session    api    /administradores    headers=${headers}    expected_status=200
+    ${junior}=    Find Row By Key    ${admins.json()}    usuario    robot-junior-a
+    ${junior_id}=    Get From Dictionary    ${junior}    id
+    ${today}=    Bogota Date
+    ${vacation}=    Create Dictionary    fecha_inicio=${today}    fecha_fin=${today}    motivo=Prueba Robot CI
+    POST On Session    api    /administradores/${junior_id}/vacaciones    json=${vacation}    headers=${headers}    expected_status=201
+    ${work}=    GET On Session    api    /solicitudes/en-revision    headers=${headers}    expected_status=200
+    ${application}=    Find Row By Key    ${work.json()}    convocatoria    robot-vacation
+    Should Not Be Equal As Integers    ${application}[junior_asignado_id]    ${junior_id}
+    ${reviewers}=    Get From Dictionary    ${application}    revisores_disponibles
+    FOR    ${reviewer}    IN    @{reviewers}
+        Should Not Be Equal As Integers    ${reviewer}[id]    ${junior_id}
+    END
 
-Pago con beca inexistente
-    ${token}=    Login token
-    ${headers}=    Create Dictionary    Authorization=Bearer ${token}
-    ${payload}=    Create Dictionary    beca_id=2147483647    monto=10.00    fecha_pago=2026-01-01
-    ${response}=    POST On Session    api    /pagos    json=${payload}    headers=${headers}    expected_status=400
-    Should Contain    ${response.json()}[error]    beca
+Student bank details are masked and payments are auditable simulations
+    ${student_token}=    Login As    ${STUDENT_USER}    ${STUDENT_PASSWORD}
+    ${student_headers}=    Bearer Headers    ${student_token}
+    ${account}=    Create Dictionary    banco=Banco Robot    tipo_cuenta=ahorro    numero_cuenta=123456789012    titular=Robot Student
+    PUT On Session    api    /estudiante/cuenta-bancaria    json=${account}    headers=${student_headers}    expected_status=201
+    ${masked}=    GET On Session    api    /estudiante/cuenta-bancaria    headers=${student_headers}    expected_status=200
+    Should Not Contain    ${masked.json()}    numero_cuenta
+    Should Contain    ${masked.json()}[numero_mascara]    ****
 
-Flujo de beca y pago
-    ${token}=    Login token
-    ${headers}=    Create Dictionary    Authorization=Bearer ${token}
-    ${cedula}=    Evaluate    'ROBOT' + __import__('uuid').uuid4().hex[:12]
-    ${student_payload}=    Create Dictionary    cedula=${cedula}    nombre=Robot    apellido=Flujo
-    ${student}=    POST On Session    api    /estudiantes    json=${student_payload}    headers=${headers}    expected_status=201
-    ${student_id}=    Set Variable    ${student.json()}[id]
-    ${types}=    GET On Session    api    /tipos-beca    headers=${headers}    expected_status=200
-    Should Not Be Empty    ${types.json()}
-    ${award}=    Create Dictionary    estudiante_id=${student_id}    tipo_beca_id=${types.json()}[0][id]    fecha_otorgamiento=2026-09-26
-    ${scholarship}=    POST On Session    api    /becas    json=${award}    headers=${headers}    expected_status=201
-    ${scholarship_id}=    Set Variable    ${scholarship.json()}[id]
-    ${scholarship_state}=    Create Dictionary    estado=inactiva
-    PATCH On Session    api    /becas/${scholarship_id}/estado    json=${scholarship_state}    headers=${headers}    expected_status=200
-    ${scholarships}=    GET On Session    api    /estudiantes/${student_id}/becas    headers=${headers}    expected_status=200
-    Should Be Equal    ${scholarships.json()}[0][estado]    inactiva
-    ${payment_payload}=    Create Dictionary    beca_id=${scholarship_id}    monto=125.50    fecha_pago=2026-10-01
-    ${payment}=    POST On Session    api    /pagos    json=${payment_payload}    headers=${headers}    expected_status=201
-    ${payment_id}=    Set Variable    ${payment.json()}[id]
-    ${payment_state}=    Create Dictionary    estado=pagado
-    PATCH On Session    api    /pagos/${payment_id}/estado    json=${payment_state}    headers=${headers}    expected_status=200
-    ${history}=    GET On Session    api    /estudiantes/${student_id}/pagos    headers=${headers}    expected_status=200
-    Should Be Equal    ${history.json()}[0][estado]    pagado
+    ${senior_token}=    Login As    ${SENIOR_USER}    ${SENIOR_PASSWORD}
+    ${senior_headers}=    Bearer Headers    ${senior_token}
+    ${management}=    GET On Session    api    /pagos/gestion    headers=${senior_headers}    expected_status=200
+    ${scholarship}=    Find Row By Key    ${management.json()}[becas_activas]    estudiante.cedula    8-999-1003
+    ${scholarship_id}=    Get From Dictionary    ${scholarship}[beca]    id
+    ${today}=    Bogota Date
+    ${payment_payload}=    Create Dictionary    beca_id=${scholarship_id}    monto=125.50    fecha_pago=${today}    periodo=Robot CI
+    ${created}=    POST On Session    api    /pagos    json=${payment_payload}    headers=${senior_headers}    expected_status=201
+    ${payment_id}=    Get From Dictionary    ${created.json()}    id
+    ${simulate}=    Create Dictionary    resultado=exitoso
+    ${paid}=    POST On Session    api    /pagos/${payment_id}/simular    json=${simulate}    headers=${senior_headers}    expected_status=200
+    Should Be Equal    ${paid.json()}[estado]    pagado_simulado
+    Should Contain    ${paid.json()}[referencia_simulacion]    SIM-
+    ${student_history}=    GET On Session    api    /estudiante/pagos    headers=${student_headers}    expected_status=200
+    Should Be Equal    ${student_history.json()}[0][estado]    pagado_simulado
+    Should Be Equal    ${student_history.json()}[0][historial][0][estado_nuevo]    pagado_simulado
 
-Carga y verificación de documento
-    ${token}=    Login token
-    ${headers}=    Create Dictionary    Authorization=Bearer ${token}
-    ${cedula}=    Evaluate    'ROBOT' + __import__('uuid').uuid4().hex[:12]
-    ${student_payload}=    Create Dictionary    cedula=${cedula}    nombre=Robot    apellido=Documento
-    ${student}=    POST On Session    api    /estudiantes    json=${student_payload}    headers=${headers}    expected_status=201
-    ${student_id}=    Set Variable    ${student.json()}[id]
-    ${types}=    GET On Session    api    /tipos-documento    headers=${headers}    expected_status=200
-    Should Not Be Empty    ${types.json()}
-    ${form}=    Create Dictionary    estudiante_id=${student_id}    tipo_documento_id=${types.json()}[0][id]
-    ${files}=    Evaluate    {"archivo": ("robot-prueba.pdf", b"%PDF-1.4 archivo de prueba", "application/pdf")}
-    ${document}=    POST On Session    api    /documentos    data=${form}    files=${files}    headers=${headers}    expected_status=201
-    ${document_id}=    Set Variable    ${document.json()}[id]
-    ${verified}=    Create Dictionary    estado=verificado
-    ${verified_response}=    PATCH On Session    api    /documentos/${document_id}/estado    json=${verified}    headers=${headers}    expected_status=200
-    Should Be Equal    ${verified_response.json()}[estado]    verificado
-    ${documents}=    GET On Session    api    /estudiantes/${student_id}/documentos    headers=${headers}    expected_status=200
-    Should Be Equal    ${documents.json()}[0][estado]    verificado
+    ${cancelled_payment}=    POST On Session    api    /pagos    json=${payment_payload}    headers=${senior_headers}    expected_status=201
+    ${cancelled_id}=    Get From Dictionary    ${cancelled_payment.json()}    id
+    ${cancelled}=    POST On Session    api    /pagos/${cancelled_id}/cancelar    headers=${senior_headers}    expected_status=200
+    Should Be Equal    ${cancelled.json()}[estado]    cancelado

@@ -1,7 +1,7 @@
 import io
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from werkzeug.security import generate_password_hash
 
 from app import create_app
@@ -10,6 +10,7 @@ from models import (Administrador, AusenciaAdministrador, Beca, CentroAtencion,
                     CuentaEstudiante, Documento, Estudiante, HistorialAsignacionSolicitud,
                     SolicitudBeca, TipoBeca, TipoDocumento)
 from api import issue_token
+from review_workflow import bogota_now, process_due_absences
 
 
 class TestConfig:
@@ -351,6 +352,52 @@ class SolicitudRoutesTest(unittest.TestCase):
         )
         self.assertEqual(blocked.status_code, 403)
         self.assertIn("vacaciones", blocked.json["error"])
+
+    def test_vacation_is_processed_even_if_api_was_unused_until_after_it_ended(self):
+        absent_junior = Administrador(
+            usuario="junior-overdue", contrasena_hash="not-used", rol="junior",
+            centro_atencion_id=self.center.id, alcance="centro",
+        )
+        replacement = Administrador(
+            usuario="junior-overdue-cover", contrasena_hash="not-used", rol="junior",
+            centro_atencion_id=self.center.id, alcance="centro",
+        )
+        senior = Administrador(
+            usuario="senior-overdue", contrasena_hash="not-used", rol="senior",
+            centro_atencion_id=self.center.id, alcance="centro",
+        )
+        student_id, _ = self.create_student("overdue-vacation")
+        db.session.add_all([absent_junior, replacement, senior])
+        db.session.flush()
+        application = SolicitudBeca(
+            estudiante_id=student_id,
+            programa_solicitado="concurso_primaria",
+            convocatoria="ausencia-vencida",
+            estado="en_revision",
+            junior_asignado_id=absent_junior.id,
+        )
+        today = bogota_now().date()
+        absence = AusenciaAdministrador(
+            administrador=absent_junior,
+            creado_por=senior,
+            fecha_inicio=today - timedelta(days=2),
+            fecha_fin=today - timedelta(days=1),
+        )
+        db.session.add_all([application, absence])
+        db.session.commit()
+
+        process_due_absences()
+
+        db.session.refresh(application)
+        db.session.refresh(absence)
+        self.assertEqual(application.junior_asignado_id, replacement.id)
+        self.assertIsNotNone(absence.procesada_inicio_at)
+        self.assertEqual(
+            db.session.query(HistorialAsignacionSolicitud).filter_by(
+                solicitud_id=application.id, rol_revisor="junior", accion="reasignacion",
+            ).count(),
+            1,
+        )
 
     def test_inactive_administrator_cannot_log_in(self):
         admin = Administrador(

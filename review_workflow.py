@@ -157,7 +157,6 @@ def process_due_absences():
     due = (db.session.query(AusenciaAdministrador)
            .filter(AusenciaAdministrador.estado == "programada",
                    AusenciaAdministrador.fecha_inicio <= today,
-                   AusenciaAdministrador.fecha_fin >= today,
                    AusenciaAdministrador.procesada_inicio_at.is_(None))
            .order_by(AusenciaAdministrador.fecha_inicio, AusenciaAdministrador.id)
            .with_for_update().all())
