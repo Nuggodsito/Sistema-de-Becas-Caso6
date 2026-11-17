@@ -288,3 +288,30 @@ ultimos cuatro caracteres del numero de cuenta.
 
 
 La migración migrations/20261027_student_bank_certification.sql agrega confirmación de titular único y trazabilidad de revisión. Ejecútala en Supabase antes de desplegar estos endpoints. La programación de pagos retorna 409 hasta que la certificación esté verificada por un Senior.
+
+# Auditoría administrativa
+
+Antes de desplegar, ejecuta `migrations/20261117_admin_audit_log.sql` en
+PostgreSQL/Supabase después de las migraciones que crean las tablas de
+administradores y centros de atención.
+
+| Método | Ruta | Acceso | Función |
+| --- | --- | --- | --- |
+| GET | `/auditoria` | Admin Senior con centro asignado | Consulta el historial inmutable de actividad administrativa de su centro. |
+
+Filtros opcionales: `administrador_id`, `accion` (`creacion`, `edicion`,
+`eliminacion`, `aprobacion`, `rechazo` o `inicio_sesion`), `desde` y `hasta`
+(`AAAA-MM-DD`), y `beneficiario` (coincidencia parcial por nombre o cédula).
+La paginación usa `pagina` (por defecto 1) y `limite` (por defecto 50, máximo
+100). La respuesta incluye el total, los administradores del mismo centro para
+el filtro, y cada evento con actor, fecha, acción, módulo, registro, beneficiario,
+valores anteriores/nuevos, IP, navegador y ruta.
+
+Los cambios ORM realizados por administradores y los inicios de sesión exitosos
+se registran automáticamente. Los valores de contraseñas, números de cuenta y
+rutas de archivos sensibles se excluyen del detalle. El endpoint no ofrece
+operaciones de escritura; además, la aplicación rechaza cambios ORM y la
+migración instala un trigger de PostgreSQL que impide actualizar o eliminar
+eventos, incluso directamente en la base de datos. El acceso a los registros y
+al listado de administradores del filtro queda limitado al centro asignado al
+Admin Senior autenticado.
