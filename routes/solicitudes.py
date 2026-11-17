@@ -349,7 +349,7 @@ def _create_request(complete):
     except IntegrityError:
         db.session.rollback()
         return error("Ya existe una solicitud no rechazada para este estudiante.", 409)
-        return jsonify(solicitud_json(row)), 201
+    return jsonify(solicitud_json(row)), 201
 
 
 @bp.post("/estudiante/solicitudes")
@@ -447,7 +447,7 @@ def enviar_solicitud(application_id):
     except IntegrityError:
         db.session.rollback()
         return error("No se pudo enviar la solicitud por un conflicto con los datos existentes.", 409)
-        return jsonify(solicitud_json(row))
+    return jsonify(solicitud_json(row))
 @bp.post("/estudiante/solicitudes/<int:application_id>/documentos")
 @require_student
 def subir_documento_solicitud(application_id):
