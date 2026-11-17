@@ -103,6 +103,13 @@ export const api = {
     },
     listarCentrosAtencion() { return request("/centros-atencion"); },
     listarAdministradores() { return request("/administradores"); },
+    listarAuditoria(filtros = {}) {
+        const query = new URLSearchParams(
+            Object.entries(filtros).filter(([, value]) => value !== "" && value != null)
+        );
+        const search = query.toString();
+        return request(`/auditoria${search ? `?${search}` : ""}`);
+    },
     miDisponibilidad() { return request("/administradores/mi-disponibilidad"); },
     listarAusencias() { return request("/administradores/ausencias"); },
     programarVacaciones(id, datos) {
