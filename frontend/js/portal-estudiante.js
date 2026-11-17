@@ -10,7 +10,7 @@ const provinceLabels = {
     embera_wounaan: "Emberá-Wounaan", ngabe_bugle: "Ngäbe-Buglé",
 };
 
-export async function renderStudentPortal(container, adminView = false) {
+export async function renderStudentPortal(container, adminView = false, focusedApplicationId = null) {
     const target = adminView ? container.querySelector("#admin-applications") : container;
     try {
         let rows;
@@ -27,6 +27,12 @@ export async function renderStudentPortal(container, adminView = false) {
                     ? { ...row, revisores_disponibles: juniorTask.revisores_disponibles }
                     : row;
             });
+        } else if (adminView && api.getRole() === "admin_junior") {
+            const dashboard = await api.resumenJunior();
+            rows = dashboard.solicitudes;
+            if (focusedApplicationId !== null) {
+                rows = rows.filter((row) => Number(row.id) === focusedApplicationId);
+            }
         } else if (adminView) {
             rows = await api.listarSolicitudesAdmin();
         } else {
@@ -34,7 +40,9 @@ export async function renderStudentPortal(container, adminView = false) {
         }
         const becaActiva = Boolean(profile?.beca_activa);
         if (!rows.length) {
-            target.innerHTML = adminView ? "<p>No hay solicitudes registradas.</p>" : `
+            target.innerHTML = adminView && focusedApplicationId !== null
+                ? '<p>No se encontró una solicitud asignada a tu cuenta o ya no está disponible.</p><a class="boton-secundario" href="#inicio">Volver al resumen</a>'
+                : adminView ? "<p>No tienes solicitudes pendientes asignadas.</p>" : `
                 <div class="student-welcome"><div><p class="student-kicker">Portal estudiantil</p><h2>¡Hola, ${escapeHtml(api.getUser()?.nombre || "estudiante")}!</h2><p>Aún no has presentado una solicitud. Puedes elegir el programa que mejor se ajuste a tu situación.</p></div><div class="student-summary-number">0<span>solicitudes</span></div></div>
                 <section class="student-applications"><div class="student-section-heading"><div><p class="student-kicker">Mi historial</p><h2>Becas a las que he optado</h2></div></div><div class="student-empty"><div class="empty-icon">＋</div><h3>${becaActiva ? "Ya tienes una beca activa" : "Comienza tu solicitud"}</h3><p>${becaActiva ? "No puedes solicitar otra beca mientras esta siga activa." : "Solo puedes mantener una solicitud activa a la vez."}</p>${becaActiva ? "" : '<a class="boton-primario" href="#solicitar">Solicitar beca</a>'}</div></section>`;
             return;
@@ -52,7 +60,9 @@ export async function renderStudentPortal(container, adminView = false) {
         }
         const activeCount = rows.filter((row) => ["borrador", "en_revision", "pendiente_aprobacion", "requiere_cambios", "aprobada"].includes(row.estado)).length;
         const name = api.getUser()?.nombre || "estudiante";
-        target.innerHTML = adminView ? rows.map(renderAdminCard).join("") : `
+        target.innerHTML = adminView
+            ? `${focusedApplicationId !== null ? '<a class="boton-secundario junior-back-link" href="#inicio">Volver al resumen</a>' : ""}${rows.map(renderAdminCard).join("")}`
+            : `
             <section class="student-welcome"><div><p class="student-kicker">Portal estudiantil</p><h2>¡Hola, ${escapeHtml(name)}!</h2><p>${becaActiva ? "Tienes una beca activa." : activeCount ? "Tienes una solicitud activa. Aquí puedes consultar su avance." : "Tu historial de solicitudes de beca está aquí."}</p></div><div class="student-summary-number">${activeCount}<span>${activeCount === 1 ? "activa" : "activas"}</span></div></section>
             <section class="student-applications"><div class="student-section-heading"><div><p class="student-kicker">Tu historial</p><h2>Becas a las que has optado</h2><p>${becaActiva ? "No puedes solicitar otra beca mientras mantengas una activa." : "Solo puedes tener una solicitud activa a la vez. Si es rechazada, podrás optar nuevamente."}</p></div>${!becaActiva && rows[0].estado === "rechazada" ? '<a class="boton-primario" href="#solicitar">Solicitar otra beca</a>' : rows[0].estado === "requiere_cambios" ? '<a class="boton-primario" href="#solicitar">Corregir solicitud</a>' : ""}</div>
                 <div class="student-scholarship-grid">${rows.map(renderStudentCard).join("")}</div></section>`;
@@ -170,9 +180,21 @@ function renderAdminCard(row) {
             '</div>'
         )
         : "<p><strong>Estado:</strong> " + escapeHtml(labels[row.estado] || row.estado) + "</p>";
+    const profileFields = [
+        ["Nombre completo", `${student.nombre || ""} ${student.apellido || ""}`.trim()],
+        ["Cédula", student.cedula],
+        ["Correo", student.correo],
+        ["Teléfono", student.telefono],
+        ["Provincia", provinceLabels[student.provincia] || student.provincia],
+        ["Centro educativo", student.centro_educativo || student.universidad],
+        ["Nivel educativo", student.nivel_educativo],
+        ["Carrera", student.carrera],
+    ].filter(([, value]) => value);
+    const studentProfile = `<details class="junior-request-profile"><summary>Ver perfil del estudiante</summary><dl>${profileFields.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl></details>`;
     return `<article class="application-card" data-app="${Number(row.id)}"><div><h3>Solicitud #${Number(row.id)} · ${escapeHtml(labelProgram(row.programa_solicitado))}</h3>
         <p><strong>${escapeHtml(student.nombre || "")} ${escapeHtml(student.apellido || "")}</strong> · ${escapeHtml(student.cedula || "")}</p>
         <p>${escapeHtml(student.correo || "")} · Presentada: ${escapeHtml(row.fecha_solicitud || "")}</p>
+        ${api.getRole() === "admin_junior" ? studentProfile : ""}
         ${row.estado === "en_revision" ? `<p><strong>Junior asignado:</strong> ${row.junior_asignado ? escapeHtml(row.junior_asignado.nombre_completo || row.junior_asignado.usuario) : "Sin revisor elegible; solicita apoyo a un Senior."}</p>` : ""}
         ${row.estado === "pendiente_aprobacion" ? `<p><strong>Senior asignado:</strong> ${row.senior_asignado ? escapeHtml(row.senior_asignado.nombre_completo || row.senior_asignado.usuario) : "Sin asignación disponible. Actualiza el backend y vuelve a cargar la página."}</p>` : ""}
         <p><strong>Centro:</strong> ${escapeHtml(student.centro_atencion || "Sin centro asignado")}</p>

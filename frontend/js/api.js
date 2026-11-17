@@ -110,6 +110,13 @@ export const api = {
         const search = query.toString();
         return request(`/auditoria${search ? `?${search}` : ""}`);
     },
+    exportarAuditoria(filtros = {}) {
+        const query = new URLSearchParams(
+            Object.entries(filtros).filter(([, value]) => value !== "" && value != null)
+        );
+        const search = query.toString();
+        return requestBlob(`/auditoria/exportar${search ? `?${search}` : ""}`);
+    },
     miDisponibilidad() { return request("/administradores/mi-disponibilidad"); },
     listarAusencias() { return request("/administradores/ausencias"); },
     programarVacaciones(id, datos) {
@@ -194,6 +201,7 @@ export const api = {
         return request(`/estudiante/solicitudes/${solicitudId}/documentos/${documentoId}`, { method: "DELETE" });
     },
     listarSolicitudesAdmin() { return request("/solicitudes"); },
+    resumenJunior() { return request("/solicitudes/resumen-junior"); },
     listarTrabajoJunior() { return request("/solicitudes/en-revision"); },
     reasignarJunior(id, juniorId, motivo) {
         return request("/solicitudes/" + id + "/junior", {

@@ -77,9 +77,10 @@ async function renderPrivateView(view, role) {
         }
         return;
     }
+    const solicitationMatch = view.match(/^#solicitudes(?:\/(\d+))?$/);
     const adminNav = view === "#estudiantes" ? "students"
         : view === "#registrar" || view.startsWith("#editar-estudiante/") ? "register"
-        : view === "#solicitudes" ? "applications"
+        : solicitationMatch ? "applications"
         : view === "#administradores" ? "administrators"
         : view === "#revision-junior" ? "junior-work"
         : view === "#pagos" ? "payments" : "home";
@@ -91,9 +92,13 @@ async function renderPrivateView(view, role) {
     } else if (view === "#estudiantes") {
         content.innerHTML = await loadView("views/estudiantes.html");
         await renderStudents();
-    } else if (view === "#solicitudes") {
+    } else if (solicitationMatch) {
         content.innerHTML = '<h2>Solicitudes de beca</h2><div id="admin-application-message" aria-live="polite"></div><div id="admin-applications">Cargando solicitudes...</div>';
-        await renderStudentPortal(content, true);
+        await renderStudentPortal(
+            content,
+            true,
+            solicitationMatch[1] ? Number(solicitationMatch[1]) : null,
+        );
     } else if (view === "#administradores" && role === "admin_senior") {
         content.innerHTML = await loadView("views/administradores.html");
         await renderAdministradores(content);
@@ -139,7 +144,9 @@ async function render(view = window.location.hash || "#publico") {
     const role = api.getRole();
     const allowed = role === "student" ? ["#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"]
         : ["#inicio", "#estudiantes", "#registrar", "#solicitudes", ...(role === "admin_senior" ? ["#administradores", "#revision-junior", "#pagos"] : [])];
-    if (!allowed.includes(view) && !/^#editar-estudiante\/\d+$/.test(view)) {
+    if (!allowed.includes(view)
+        && !/^#solicitudes\/\d+$/.test(view)
+        && !/^#editar-estudiante\/\d+$/.test(view)) {
         view = role === "student" ? "#portal-estudiante" : "#inicio";
         window.history.replaceState(null, "", view);
     }
@@ -151,6 +158,7 @@ app.addEventListener("click", (event) => {
     if (!link) return;
     const view = link.getAttribute("href");
     if (!["#publico", "#login", "#registro", "#inicio", "#estudiantes", "#registrar", "#solicitudes", "#administradores", "#revision-junior", "#pagos", "#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"].includes(view)
+        && !/^#solicitudes\/\d+$/.test(view)
         && !/^#editar-estudiante\/\d+$/.test(view)) return;
     event.preventDefault();
     navigate(view);

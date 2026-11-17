@@ -1,8 +1,13 @@
 import { api } from "./api.js";
-import { showMessage } from "./ui.js";
+import { escapeHtml, showMessage } from "./ui.js";
 
 export async function renderHome() {
     const content = document.querySelector("#home-content");
+    if (api.getRole() === "admin_junior") {
+        await renderJuniorHome(content);
+        return;
+    }
+
     try {
         const estudiantes = await api.listarEstudiantes();
         content.innerHTML = `
@@ -36,6 +41,7 @@ export async function renderHome() {
                             <option value="aprobacion">Aprobación</option>
                             <option value="rechazo">Rechazo</option>
                             <option value="inicio_sesion">Inicio de sesión</option>
+                            <option value="exportacion">Exportación de reporte</option>
                         </select>
                     </label>
                     <label>Desde<input name="desde" type="date"></label>
@@ -46,6 +52,7 @@ export async function renderHome() {
                     <div class="audit-filter-actions">
                         <button class="boton-primario" type="submit">Filtrar</button>
                         <button class="boton-secundario" type="reset">Limpiar</button>
+                        <button id="audit-export" class="boton-secundario" type="button">Exportar PDF</button>
                     </div>
                 </form>
                 <p id="audit-message" class="audit-message" role="status">Cargando actividad...</p>
@@ -71,6 +78,85 @@ export async function renderHome() {
     }
 }
 
+async function renderJuniorHome(content) {
+    content.innerHTML = '<p>Cargando tu resumen de trabajo...</p>';
+    try {
+        const summary = await api.resumenJunior();
+        const counts = summary.conteos;
+        const availability = summary.disponibilidad;
+        const statusLabels = {
+            en_revision: "Pendiente de revisión",
+            requiere_cambios: "Devuelta al estudiante",
+            pendiente_aprobacion: "Enviada al Senior",
+        };
+        const profileMarkup = (student) => {
+            const fields = [
+                ["Cédula", student.cedula],
+                ["Correo", student.correo],
+                ["Teléfono", student.telefono],
+                ["Centro educativo", student.centro_educativo || student.universidad],
+            ].filter(([, value]) => value);
+            return `<details class="junior-request-profile">
+                <summary>Ver perfil</summary>
+                <dl>${fields.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+            </details>`;
+        };
+        const requests = summary.solicitudes.map((row) => {
+            const student = row.estudiante || {};
+            const name = `${student.nombre || ""} ${student.apellido || ""}`.trim() || "Estudiante";
+            return `<tr>
+                <td>${escapeHtml(name)}${profileMarkup(student)}</td>
+                <td>${escapeHtml(row.fecha_solicitud || "Sin fecha")}</td>
+                <td>${escapeHtml(statusLabels[row.estado] || row.estado)}</td>
+                <td><a class="boton-secundario" href="#solicitudes/${Number(row.id)}">${row.estado === "en_revision" ? "Revisar" : "Ver expediente"}</a></td>
+            </tr>`;
+        }).join("");
+        const activity = summary.actividad.map((item) => `
+            <li>
+                <span>${escapeHtml(item.fecha ? new Date(item.fecha).toLocaleString("es-PA") : "Sin fecha")}</span>
+                <strong>${escapeHtml(ACTION_LABELS[item.accion] || item.accion)}</strong>
+                <span>${escapeHtml(item.beneficiario || "Sin beneficiario")} · Solicitud #${escapeHtml(item.registro_id || "—")}</span>
+            </li>`).join("");
+        const availabilityText = availability.en_vacaciones
+            ? `Ausencia vigente hasta ${escapeHtml(availability.vacaciones_hasta || "fecha no disponible")}. El acceso queda en modo consulta.`
+            : "Disponible para revisar solicitudes.";
+
+        content.innerHTML = `
+            <section class="junior-dashboard">
+                <div class="junior-dashboard-heading">
+                    <div><p class="audit-eyebrow">TU TRABAJO</p><h2>Resumen de revisión</h2>
+                    <p>Solicitudes asignadas a ti en tu centro de atención.</p></div>
+                    <a class="boton-secundario" href="#estudiantes">Buscar estudiantes</a>
+                </div>
+                <div class="junior-metrics">
+                    <article><strong>${Number(counts.pendientes_revision)}</strong><span>Pendientes de revisión</span></article>
+                    <article><strong>${Number(counts.devueltas_estudiante)}</strong><span>Devueltas al estudiante</span></article>
+                    <article><strong>${Number(counts.enviadas_senior)}</strong><span>Enviadas al Senior, sin resolver</span></article>
+                    <article><strong>${Number(counts.reasignadas_vacaciones)}</strong><span>Reasignadas por vacaciones</span></article>
+                </div>
+                <section class="junior-availability ${availability.en_vacaciones ? "is-away" : "is-available"}">
+                    <strong>${availability.en_vacaciones ? "Disponibilidad: ausencia vigente" : "Disponibilidad: disponible"}</strong>
+                    <span>${availabilityText}</span>
+                    ${counts.reasignadas_vacaciones ? `<span>Tienes ${Number(counts.reasignadas_vacaciones)} solicitud(es) que llegaron por reasignación debido a una ausencia.</span>` : ""}
+                </section>
+                <section class="junior-section">
+                    <div class="junior-section-heading"><div><h3>Solicitudes asignadas</h3><p>Ordenadas desde la más antigua. Abre una solicitud para revisar su expediente.</p></div>
+                    <a href="#solicitudes" class="boton-secundario">Ver solicitudes</a></div>
+                    ${requests ? `<div class="junior-table-wrap"><table class="junior-table">
+                        <thead><tr><th>Estudiante / perfil</th><th>Enviada</th><th>Estado</th><th>Acceso</th></tr></thead>
+                        <tbody>${requests}</tbody>
+                    </table></div>` : '<p class="junior-empty">No tienes solicitudes asignadas en este momento.</p>'}
+                </section>
+                <section class="junior-section junior-activity">
+                    <h3>Mis últimas revisiones</h3>
+                    ${activity ? `<ol>${activity}</ol>` : '<p class="junior-empty">Todavía no hay revisiones registradas a tu nombre.</p>'}
+                </section>
+            </section>`;
+    } catch (error) {
+        content.innerHTML = showMessage(`No se pudo cargar tu resumen: ${error.message}`);
+    }
+}
+
 const ACTION_LABELS = {
     creacion: "Creación",
     edicion: "Edición",
@@ -78,13 +164,8 @@ const ACTION_LABELS = {
     aprobacion: "Aprobación",
     rechazo: "Rechazo",
     inicio_sesion: "Inicio de sesión",
+    exportacion: "Exportación de reporte",
 };
-
-function escapeHtml(value) {
-    return String(value ?? "").replace(/[&<>"']/g, (character) => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    })[character]);
-}
 
 function changesMarkup(record) {
     const previous = record.valores_anteriores || {};
@@ -168,5 +249,27 @@ async function renderAuditPanel(panel) {
     form.addEventListener("reset", () => window.setTimeout(() => loadAudit(1), 0));
     panel.querySelector("#audit-previous").addEventListener("click", () => loadAudit(page - 1));
     panel.querySelector("#audit-next").addEventListener("click", () => loadAudit(page + 1));
+    panel.querySelector("#audit-export").addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = "Generando PDF...";
+        message.textContent = "Preparando el reporte con los filtros seleccionados...";
+        try {
+            const filters = Object.fromEntries(new FormData(form));
+            const blob = await api.exportarAuditoria(filters);
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `auditoria-${new Date().toISOString().slice(0, 10)}.pdf`;
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            message.textContent = "El reporte PDF se descargó correctamente.";
+        } catch (error) {
+            message.innerHTML = showMessage(`No se pudo generar el PDF: ${error.message}`);
+        } finally {
+            button.disabled = false;
+            button.textContent = "Exportar PDF";
+        }
+    });
     await loadAudit();
 }
