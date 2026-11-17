@@ -92,8 +92,11 @@ Vacation start automatically removes Junior from assignment eligibility
 Student bank details are masked and payments are auditable simulations
     ${student_token}=    Login As    ${STUDENT_USER}    ${STUDENT_PASSWORD}
     ${student_headers}=    Bearer Headers    ${student_token}
-    ${account}=    Create Dictionary    banco=Banco Robot    tipo_cuenta=ahorro    numero_cuenta=123456789012    titular=Robot Student
-    PUT On Session    api    /estudiante/cuenta-bancaria    json=${account}    headers=${student_headers}    expected_status=201
+    ${account}=    Create Dictionary    banco=Banco Robot    tipo_cuenta=ahorro    numero_cuenta=123456789012    titular=Robot Student    titular_unico_confirmado=true
+    ${certificate_content}=    Set Variable    %PDF-1.4 Robot CI bank certificate
+    ${certificate}=    Create List    certificacion.pdf    ${certificate_content}    application/pdf
+    ${files}=    Create Dictionary    certificacion=${certificate}
+    POST On Session    api    /estudiante/cuenta-bancaria    data=${account}    files=${files}    headers=${student_headers}    expected_status=201
     ${masked}=    GET On Session    api    /estudiante/cuenta-bancaria    headers=${student_headers}    expected_status=200
     Should Not Contain    ${masked.json()}    numero_cuenta
     Should Contain    ${masked.json()}[numero_mascara]    ****
@@ -102,6 +105,10 @@ Student bank details are masked and payments are auditable simulations
     ${senior_headers}=    Bearer Headers    ${senior_token}
     ${management}=    GET On Session    api    /pagos/gestion    headers=${senior_headers}    expected_status=200
     ${scholarship}=    Find Row By Key    ${management.json()}[becas_activas]    estudiante.cedula    8-999-1003
+    ${student_id}=    Get From Dictionary    ${scholarship}[estudiante]    id
+    ${review}=    Create Dictionary    estado=verificada    observacion=Certificacion valida para Robot CI
+    ${verified}=    PATCH On Session    api    /estudiantes/${student_id}/cuenta-bancaria/revision    json=${review}    headers=${senior_headers}    expected_status=200
+    Should Be Equal    ${verified.json()}[certificacion_estado]    verificada
     ${scholarship_id}=    Get From Dictionary    ${scholarship}[beca]    id
     ${today}=    Bogota Date
     ${payment_payload}=    Create Dictionary    beca_id=${scholarship_id}    monto=125.50    fecha_pago=${today}    periodo=Robot CI

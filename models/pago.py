@@ -16,4 +16,8 @@ class Pago(db.Model):
     simulado_por_id = db.Column(db.Integer, db.ForeignKey("administradores.id", ondelete="RESTRICT"))
     beca = db.relationship("Beca", back_populates="pagos")
     cuenta_bancaria = db.relationship("CuentaBancariaEstudiante")
-    historial = db.relationship("HistorialPago", back_populates="pago", order_by="HistorialPago.fecha_evento.desc()")
+    historial = db.relationship(
+        "HistorialPago",
+        back_populates="pago",
+        order_by="HistorialPago.fecha_evento.desc(), HistorialPago.id.desc()",
+    )

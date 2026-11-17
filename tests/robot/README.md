@@ -1,6 +1,6 @@
 # Robot Framework: API del backend
 
-La suite valida autenticación y permisos, reasignación manual y automática por vacaciones, protección de datos bancarios y el ciclo de pagos simulados.
+La suite valida autenticación y permisos, reasignación manual y automática por vacaciones, carga y verificación Senior de certificaciones bancarias, protección de datos bancarios y el ciclo de pagos simulados.
 
 ## CI en GitHub Actions
 
