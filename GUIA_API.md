@@ -251,6 +251,7 @@ La última migración comprueba primero que no existan estudiantes con más de u
 - `POST /estudiante/solicitudes/{id}/documentos` y `DELETE /estudiante/solicitudes/{id}/documentos/{documento_id}`: permiten gestionar archivos en borradores propios o solicitudes devueltas para corrección.
 - `POST /estudiante/solicitudes/{id}/enviar`: recibe `{}`; valida los campos y documentos requeridos antes de pasar a `en_revision`.
 - `GET /solicitudes`: requiere administrador con centro asignado y devuelve solicitudes solo de su centro o provincia según su alcance.
+- `GET /solicitudes/resumen-junior`: requiere Admin Junior y devuelve contadores de revisión propios, disponibilidad y expedientes activos asignados dentro de su centro, ordenados por antigüedad. Incluye solo solicitudes en revisión, devueltas para correcciones o remitidas por ese Junior a un Senior y aún sin resolver, además de sus cinco acciones recientes en solicitudes. No incluye expedientes de otros revisores ni decisiones finales del Senior.
 - `PATCH /solicitudes/{id}`: Junior puede mantener `en_revision`, marcar `requiere_cambios` o remitir como `pendiente_aprobacion`. Al remitir, el backend asigna la solicitud al Admin Senior elegible del centro o provincia con menos solicitudes pendientes. Si no hay Senior elegible, responde HTTP `409` con `no hay ningun administrador senior para esta region` y conserva el estado `en_revision`. Solo el Senior asignado puede aprobar o rechazarla; `GET /solicitudes` incluye `senior_asignado_id` y el objeto `senior_asignado`.
 - Al aprobar, el Senior crea en la misma transacción una beca activa asociada al tipo seleccionado; así aparece en `GET /pagos/gestion`. La migración `20261027_approved_requests_create_scholarships.sql` agrega la relación y recupera las solicitudes que ya estaban aprobadas. Ejecútala en Supabase antes de desplegar este backend.
 - `PATCH /documentos/{id}/estado`: Junior puede marcar documentos como `verificado` solo dentro de su alcance.
@@ -298,9 +299,10 @@ administradores y centros de atención.
 | Método | Ruta | Acceso | Función |
 | --- | --- | --- | --- |
 | GET | `/auditoria` | Admin Senior con centro asignado | Consulta el historial inmutable de actividad administrativa de su centro. |
+| GET | `/auditoria/exportar` | Admin Senior con centro asignado | Descarga en PDF los registros que cumplen los filtros aplicados. |
 
 Filtros opcionales: `administrador_id`, `accion` (`creacion`, `edicion`,
-`eliminacion`, `aprobacion`, `rechazo` o `inicio_sesion`), `desde` y `hasta`
+`eliminacion`, `aprobacion`, `rechazo`, `inicio_sesion` o `exportacion`), `desde` y `hasta`
 (`AAAA-MM-DD`), y `beneficiario` (coincidencia parcial por nombre o cédula).
 La paginación usa `pagina` (por defecto 1) y `limite` (por defecto 50, máximo
 100). La respuesta incluye el total, los administradores del mismo centro para
@@ -315,3 +317,14 @@ migración instala un trigger de PostgreSQL que impide actualizar o eliminar
 eventos, incluso directamente en la base de datos. El acceso a los registros y
 al listado de administradores del filtro queda limitado al centro asignado al
 Admin Senior autenticado.
+
+La exportación acepta los mismos filtros y genera el conjunto completo de
+resultados filtrados (sin limitarse a la página visible), hasta un máximo de
+500 registros por PDF. Si se excede el máximo, responde HTTP `413` y solicita
+reducir los resultados mediante filtros. El documento incluye el centro, rango
+de fechas, responsable y fecha de generación, el detalle de los eventos y el
+número de página. Cada exportación completada se añade a la auditoría con la
+acción `exportacion`, incluyendo los filtros aplicados y la cantidad de
+registros exportados. Los campos sensibles (contraseñas, números de cuenta y
+rutas privadas de archivos) también se excluyen del PDF y de la respuesta de
+consulta, incluidos los valores almacenados en registros previos.

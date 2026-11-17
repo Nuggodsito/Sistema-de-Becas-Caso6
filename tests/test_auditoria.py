@@ -152,9 +152,87 @@ class AuditRoutesTest(unittest.TestCase):
         self.assertEqual(response.json["total"], 1)
         self.assertEqual(response.json["registros"][0]["beneficiario"]["id"], 24)
 
+    def test_senior_can_export_filtered_pdf_and_export_is_audited(self):
+        db.session.add(RegistroAuditoria(
+            administrador_id=self.junior.id,
+            administrador_usuario=self.junior.usuario,
+            administrador_nombre=self.junior.nombre_completo,
+            administrador_rol=self.junior.rol,
+            centro_atencion_id=self.office.id,
+            accion="edicion",
+            modulo="Estudiantes",
+            registro_tipo="Estudiante",
+            registro_id="24",
+            beneficiario_id=24,
+            beneficiario="Ana Ejemplo",
+            valores_anteriores={
+                "activo": True,
+                "contrasena_hash": "must-not-appear-in-pdf",
+                "numero_cuenta": "123456789",
+            },
+            valores_nuevos={"activo": False},
+            direccion_ip="127.0.0.1",
+            navegador="Audit PDF test",
+            ruta="/estudiantes/24",
+            metodo_http="PATCH",
+        ))
+        db.session.commit()
+
+        view_response = self.client.get(
+            "/auditoria?accion=edicion&beneficiario=Ana",
+            headers=self.senior_headers,
+        )
+        self.assertEqual(view_response.status_code, 200)
+        safe_values = view_response.json["registros"][0]["valores_anteriores"]
+        self.assertEqual(safe_values, {"activo": True})
+
+        response = self.client.get(
+            "/auditoria/exportar?accion=edicion&beneficiario=Ana",
+            headers=self.senior_headers,
+        )
+
+        self.assertEqual(response.status_code, 200, response.data[:300])
+        self.assertEqual(response.mimetype, "application/pdf")
+        self.assertIn("attachment", response.headers["Content-Disposition"])
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertTrue(response.data.startswith(b"%PDF"))
+        self.assertNotIn(b"must-not-appear-in-pdf", response.data)
+        export_record = RegistroAuditoria.query.filter_by(accion="exportacion").one()
+        self.assertEqual(export_record.administrador_id, self.senior.id)
+        self.assertEqual(export_record.centro_atencion_id, self.office.id)
+        self.assertEqual(export_record.valores_nuevos, {
+            "filtros": {"accion": "edicion", "beneficiario": "Ana"},
+            "total_registros": 1,
+        })
+
+    def test_pdf_export_rejects_more_than_the_record_limit(self):
+        for index in range(501):
+            db.session.add(RegistroAuditoria(
+                administrador_usuario=self.junior.usuario,
+                administrador_rol=self.junior.rol,
+                centro_atencion_id=self.office.id,
+                accion="edicion",
+                modulo="Estudiantes",
+                registro_tipo="Estudiante",
+                registro_id=str(index),
+                ruta="/estudiantes",
+                metodo_http="PATCH",
+            ))
+        db.session.commit()
+
+        response = self.client.get("/auditoria/exportar", headers=self.senior_headers)
+
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("500 registros", response.json["error"])
+        self.assertEqual(RegistroAuditoria.query.filter_by(accion="exportacion").count(), 0)
+
     def test_junior_cannot_read_or_change_audit_records(self):
         response = self.client.get("/auditoria", headers=self.junior_headers)
         self.assertEqual(response.status_code, 403)
+        export_response = self.client.get(
+            "/auditoria/exportar", headers=self.junior_headers,
+        )
+        self.assertEqual(export_response.status_code, 403)
 
         for method in (self.client.post, self.client.put, self.client.patch, self.client.delete):
             with self.subTest(method=method.__name__):

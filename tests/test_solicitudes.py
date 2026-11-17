@@ -1,14 +1,14 @@
 import io
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from werkzeug.security import generate_password_hash
 
 from app import create_app
 from extensions import db
 from models import (Administrador, AusenciaAdministrador, Beca, CentroAtencion,
                     CuentaEstudiante, Documento, Estudiante, HistorialAsignacionSolicitud,
-                    SolicitudBeca, TipoBeca, TipoDocumento)
+                    RegistroAuditoria, SolicitudBeca, TipoBeca, TipoDocumento)
 from api import issue_token
 from review_workflow import bogota_now, process_due_absences
 
@@ -480,6 +480,129 @@ class SolicitudRoutesTest(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 403)
+
+    def test_junior_dashboard_is_center_scoped_and_shows_only_own_active_work(self):
+        junior_headers = self.create_admin_headers(suffix="dashboard-junior")
+        junior = db.session.query(Administrador).filter_by(usuario="dashboard-junior").one()
+        self.create_admin_headers(suffix="dashboard-other")
+        other_junior = db.session.query(Administrador).filter_by(usuario="dashboard-other").one()
+
+        students = [
+            db.session.get(Estudiante, self.create_student(f"summary-{index}")[0])
+            for index in range(5)
+        ]
+        other_center = CentroAtencion(
+            codigo="other-dashboard-centre",
+            nombre="Otro centro",
+            provincia="chiriqui",
+            tipo="agencia_regional",
+        )
+        db.session.add(other_center)
+        db.session.flush()
+        foreign_student = Estudiante(
+            cedula="TEST-FOREIGN",
+            nombre="Otro",
+            apellido="Centro",
+            correo="foreign-dashboard@example.test",
+            telefono="60000000",
+            centro_atencion_id=other_center.id,
+            provincia="chiriqui",
+        )
+        db.session.add(foreign_student)
+        db.session.flush()
+
+        cases = [
+            SolicitudBeca(
+                estudiante_id=students[0].id, junior_asignado_id=junior.id,
+                programa_solicitado="concurso_primaria", convocatoria="2026",
+                estado="en_revision", fecha_solicitud=datetime(2026, 1, 1),
+            ),
+            SolicitudBeca(
+                estudiante_id=students[1].id, junior_asignado_id=junior.id,
+                programa_solicitado="concurso_primaria", convocatoria="2026",
+                estado="requiere_cambios", fecha_solicitud=datetime(2026, 1, 2),
+            ),
+            SolicitudBeca(
+                estudiante_id=students[2].id, junior_asignado_id=junior.id,
+                programa_solicitado="concurso_primaria", convocatoria="2026",
+                estado="pendiente_aprobacion", fecha_solicitud=datetime(2026, 1, 3),
+            ),
+            SolicitudBeca(
+                estudiante_id=students[3].id, junior_asignado_id=other_junior.id,
+                programa_solicitado="concurso_primaria", convocatoria="2026",
+                estado="en_revision", fecha_solicitud=datetime(2026, 1, 4),
+            ),
+            SolicitudBeca(
+                estudiante_id=students[4].id, junior_asignado_id=junior.id,
+                programa_solicitado="concurso_primaria", convocatoria="2026",
+                estado="aprobada", fecha_solicitud=datetime(2026, 1, 5),
+            ),
+            SolicitudBeca(
+                estudiante_id=foreign_student.id, junior_asignado_id=junior.id,
+                programa_solicitado="concurso_primaria", convocatoria="2026",
+                estado="en_revision", fecha_solicitud=datetime(2026, 1, 6),
+            ),
+        ]
+        db.session.add_all(cases)
+        db.session.flush()
+        db.session.add(HistorialAsignacionSolicitud(
+            solicitud_id=cases[0].id,
+            rol_revisor="junior",
+            accion="reasignacion",
+            revisor_nuevo_id=junior.id,
+            motivo="Vacaciones programadas: ausencia #1",
+        ))
+        db.session.add_all([
+            RegistroAuditoria(
+                administrador_id=junior.id,
+                administrador_usuario=junior.usuario,
+                administrador_rol="junior",
+                centro_atencion_id=self.center.id,
+                accion="edicion",
+                modulo="Solicitudes",
+                registro_tipo="SolicitudBeca",
+                registro_id=str(cases[0].id),
+                beneficiario="Estudiante Prueba",
+                ruta="/solicitudes/1",
+                metodo_http="PATCH",
+            ),
+            RegistroAuditoria(
+                administrador_id=other_junior.id,
+                administrador_usuario=other_junior.usuario,
+                administrador_rol="junior",
+                centro_atencion_id=self.center.id,
+                accion="edicion",
+                modulo="Solicitudes",
+                registro_tipo="SolicitudBeca",
+                registro_id=str(cases[3].id),
+                beneficiario="Otro estudiante",
+                ruta="/solicitudes/4",
+                metodo_http="PATCH",
+            ),
+        ])
+        db.session.commit()
+
+        response = self.client.get("/solicitudes/resumen-junior", headers=junior_headers)
+
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["conteos"], {
+            "pendientes_revision": 1,
+            "devueltas_estudiante": 1,
+            "enviadas_senior": 1,
+            "reasignadas_vacaciones": 1,
+        })
+        self.assertEqual(
+            [row["id"] for row in response.json["solicitudes"]],
+            [cases[0].id, cases[1].id, cases[2].id],
+        )
+        self.assertEqual(
+            [row["registro_id"] for row in response.json["actividad"]],
+            [str(cases[0].id)],
+        )
+
+        senior_headers = self.create_admin_headers(role="senior", suffix="dashboard-senior")
+        forbidden = self.client.get("/solicitudes/resumen-junior", headers=senior_headers)
+        self.assertEqual(forbidden.status_code, 403)
 
 
 if __name__ == "__main__":

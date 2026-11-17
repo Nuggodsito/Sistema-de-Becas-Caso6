@@ -11,10 +11,14 @@ from sqlalchemy.exc import IntegrityError
 from api import admin_can_access_student, current_admin_scope, body, error, require_admin_role, require_auth, require_student, student_json
 from bank_accounts import sync_legacy_account
 from extensions import db
-from models import Administrador, Beca, CentroAtencion, Documento, Estudiante, SolicitudBeca, TipoBeca, TipoDocumento
+from models import (
+    Administrador, Beca, CentroAtencion, Documento, Estudiante,
+    HistorialAsignacionSolicitud, RegistroAuditoria, SolicitudBeca,
+    TipoBeca, TipoDocumento,
+)
 from routes.documento import safe_upload_path, validate_upload
 from routes.estudiantes import validate_student_payload
-from review_workflow import bogota_now, eligible_reviewers, record_assignment
+from review_workflow import admin_availability, bogota_now, eligible_reviewers, record_assignment
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
 
 bp = Blueprint("solicitudes", __name__)
@@ -546,6 +550,81 @@ def listar_solicitudes():
                                  SolicitudBeca.junior_asignado_id == g.auth_claims["admin_id"]))
     rows = query.order_by(SolicitudBeca.fecha_solicitud.desc(), SolicitudBeca.id.desc()).all()
     return jsonify([solicitud_json(row, include_student=True) for row in rows])
+
+
+@bp.get("/solicitudes/resumen-junior")
+@require_admin_role("junior")
+def resumen_junior():
+    admin = db.session.get(Administrador, g.auth_claims["admin_id"])
+    if not admin or not admin.centro_atencion_id:
+        return error("Tu cuenta Junior no tiene un centro de atención asignado.", 403)
+
+    assigned = (
+        db.session.query(SolicitudBeca)
+        .join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
+        .filter(
+            SolicitudBeca.junior_asignado_id == admin.id,
+            Estudiante.centro_atencion_id == admin.centro_atencion_id,
+            SolicitudBeca.estado.in_(
+                {"en_revision", "requiere_cambios", "pendiente_aprobacion"},
+            ),
+        )
+    )
+    rows = assigned.order_by(
+        SolicitudBeca.fecha_solicitud.asc(), SolicitudBeca.id.asc(),
+    ).all()
+    counts = {
+        "pendientes_revision": sum(row.estado == "en_revision" for row in rows),
+        "devueltas_estudiante": sum(row.estado == "requiere_cambios" for row in rows),
+        "enviadas_senior": sum(row.estado == "pendiente_aprobacion" for row in rows),
+    }
+    counts["reasignadas_vacaciones"] = (
+        db.session.query(func.count(func.distinct(SolicitudBeca.id)))
+        .join(
+            HistorialAsignacionSolicitud,
+            HistorialAsignacionSolicitud.solicitud_id == SolicitudBeca.id,
+        )
+        .join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
+        .filter(
+            SolicitudBeca.junior_asignado_id == admin.id,
+            Estudiante.centro_atencion_id == admin.centro_atencion_id,
+            SolicitudBeca.estado.in_(
+                {"en_revision", "requiere_cambios", "pendiente_aprobacion"},
+            ),
+            HistorialAsignacionSolicitud.rol_revisor == "junior",
+            HistorialAsignacionSolicitud.accion == "reasignacion",
+            HistorialAsignacionSolicitud.revisor_nuevo_id == admin.id,
+            HistorialAsignacionSolicitud.motivo.like("Vacaciones programadas:%"),
+        )
+        .scalar()
+    ) or 0
+
+    activity = (
+        RegistroAuditoria.query
+        .filter_by(administrador_id=admin.id, modulo="Solicitudes")
+        .order_by(RegistroAuditoria.fecha_evento.desc(), RegistroAuditoria.id.desc())
+        .limit(5).all()
+    )
+    applications = []
+    for row in rows:
+        item = solicitud_json(row, include_student=True)
+        item["documentos"] = [
+            {key: value for key, value in document.items() if key != "ruta_archivo"}
+            for document in item["documentos"]
+        ]
+        applications.append(item)
+    return jsonify({
+        "disponibilidad": admin_availability(admin),
+        "conteos": counts,
+        "solicitudes": applications,
+        "actividad": [{
+            "id": row.id,
+            "fecha": row.fecha_evento.isoformat() if row.fecha_evento else None,
+            "accion": row.accion,
+            "beneficiario": row.beneficiario,
+            "registro_id": row.registro_id,
+        } for row in activity],
+    })
 
 
 @bp.get("/solicitudes/en-revision")
