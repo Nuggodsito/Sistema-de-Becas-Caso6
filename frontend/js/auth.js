@@ -1,4 +1,4 @@
-import { api } from "./api.js";
+import { api } from "./api.js?v=20261118f";
 import { loadView, showMessage } from "./ui.js";
 
 export function renderActiveAdmin() {
@@ -26,10 +26,29 @@ export function renderActiveAdmin() {
 }
 
 export async function renderRegistroCuenta(app) {
-    app.innerHTML = await loadView("views/registro-cuenta.html?v=20261118c");
+    app.innerHTML = await loadView("views/registro-cuenta.html?v=20261118f");
     const form = document.querySelector("#account-form");
     const message = document.querySelector("#account-message");
     const centerSelect = document.querySelector("#centro-atencion-cuenta");
+    const identificationInput = document.querySelector("#cedula-cuenta");
+    const migrationSection = document.querySelector("#residencia-e-cuenta");
+    const residenceYearsInput = document.querySelector("#anios-residencia-cuenta");
+    const migrationCertificateInput = document.querySelector("#certificacion-cuenta");
+    const updateMigrationRequirements = () => {
+        const prefix = identificationPrefix(identificationInput.value);
+        const requiresMigrationProof = prefix === "E";
+        migrationSection.hidden = !requiresMigrationProof;
+        residenceYearsInput.required = requiresMigrationProof;
+        if (!requiresMigrationProof) {
+            residenceYearsInput.value = "";
+            migrationCertificateInput.value = "";
+        }
+    };
+    identificationInput.addEventListener("input", () => {
+        identificationInput.value = normalizeStudentIdentifier(identificationInput.value);
+        updateMigrationRequirements();
+    });
+    updateMigrationRequirements();
     try {
         const centers = await api.listarCentrosAtencion();
         centerSelect.replaceChildren(new Option("Seleccione su centro IFARHU", ""));
@@ -52,13 +71,33 @@ export async function renderRegistroCuenta(app) {
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(form));
+        data.cedula = normalizeStudentIdentifier(data.cedula);
+        const identification = analyzeStudentIdentifier(data.cedula);
+        if (!identification.valid) {
+            message.innerHTML = showMessage(
+                "Use una cédula con prefijo 1–13 o un carné con prefijo PE, N, AV o E."
+            );
+            return;
+        }
         if (!/^[\p{L}]+(?:[ '\u2019-][\p{L}]+)*$/u.test(data.nombre.trim())
             || !/^[\p{L}]+(?:[ '\u2019-][\p{L}]+)*$/u.test(data.apellido.trim())) {
             message.innerHTML = showMessage("Nombre y apellido solo pueden contener letras, espacios, apóstrofes y guiones.");
             return;
         }
-        if (!esCedulaPanamena(data.cedula)) {
-            message.innerHTML = showMessage("La cédula debe tener 8 dígitos; puede usar guiones, por ejemplo 8-123-1234.");
+        if (identification.prefix === "E") {
+            const years = Number(data.anios_residencia);
+            if (!Number.isInteger(years) || years <= 10 || years > 120) {
+                message.innerHTML = showMessage("Para el prefijo E, indique más de 10 años de residencia en Panamá.");
+                return;
+            }
+            data.anios_residencia = years;
+        } else {
+            delete data.anios_residencia;
+        }
+        const migrationCertificate = data.constancia_migratoria;
+        delete data.constancia_migratoria;
+        if (migrationCertificate?.size > 10 * 1024 * 1024) {
+            message.innerHTML = showMessage("La certificación migratoria supera el límite de 10 MB.");
             return;
         }
         if (!/^\d{8}$/.test(data.telefono.replace(/[-\s]/g, ""))) {
@@ -74,9 +113,13 @@ export async function renderRegistroCuenta(app) {
         const button = form.querySelector("button[type=submit]");
         button.disabled = true;
         try {
-            const result = await api.registrarCuentaEstudiante(data);
+            const result = await api.registrarCuentaEstudiante(
+                data,
+                migrationCertificate?.size ? migrationCertificate : null,
+            );
             message.innerHTML = showMessage(`${result.mensaje} Ya puedes iniciar sesión.`, "exito");
             form.reset();
+            updateMigrationRequirements();
         } catch (error) {
             message.innerHTML = showMessage(error.message);
         } finally {
@@ -94,10 +137,34 @@ function provinceLabels() {
     };
 }
 
-function esCedulaPanamena(value) {
-    const text = String(value || "").trim();
-    if (!/^\d+(?:-\d+){0,2}$/.test(text) || text.replaceAll("-", "").length !== 8) return false;
-    const groups = text.split("-");
-    return groups.length === 1 || (groups.length === 3
-        && groups[0].length <= 2 && groups[1].length <= 4 && groups[2].length <= 6);
+function normalizeStudentIdentifier(value) {
+    return String(value || "").replace(/\s+/g, "").toLocaleUpperCase();
+}
+
+function identificationPrefix(value) {
+    const text = normalizeStudentIdentifier(value);
+    const match = text.match(/^(PE|N|AV|E)(?:-|(?=\d)|$)/);
+    if (match) return match[1];
+    const numeric = text.match(/^(\d{1,2})-/);
+    if (numeric) return String(Number(numeric[1]));
+    return /^\d{8}$/.test(text) ? String(Number(text[0])) : null;
+}
+
+function analyzeStudentIdentifier(value) {
+    const text = normalizeStudentIdentifier(value);
+    if (/^\d{8}$/.test(text)) {
+        return { valid: true, prefix: String(Number(text[0])) };
+    }
+    const numeric = text.match(/^(\d{1,2})-(\d{1,4})-(\d{1,6})$/);
+    if (numeric
+        && Number(numeric[1]) >= 1
+        && Number(numeric[1]) <= 13
+        && text.replaceAll("-", "").length === 8) {
+        return { valid: true, prefix: String(Number(numeric[1])) };
+    }
+    const prefixed = text.match(/^(PE|N|AV|E)-?(\d+(?:[./-][A-Z0-9]+)*)$/);
+    if (prefixed && text.length <= 20 && prefixed[2].replace(/[./-]/g, "").length >= 3) {
+        return { valid: true, prefix: prefixed[1] };
+    }
+    return { valid: false, prefix: identificationPrefix(text) };
 }

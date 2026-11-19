@@ -98,8 +98,17 @@ export const api = {
         saveSession(data);
         return data;
     },
-    registrarCuentaEstudiante(datos) {
-        return request("/auth/registro-estudiante", { method: "POST", body: JSON.stringify(datos) });
+    registrarCuentaEstudiante(datos, certificacionMigratoria = null) {
+        if (!certificacionMigratoria) {
+            return request("/auth/registro-estudiante", {
+                method: "POST",
+                body: JSON.stringify(datos),
+            });
+        }
+        const body = new FormData();
+        Object.entries(datos).forEach(([field, value]) => body.append(field, String(value)));
+        body.append("constancia_migratoria", certificacionMigratoria);
+        return request("/auth/registro-estudiante", { method: "POST", body });
     },
     listarCentrosAtencion() { return request("/centros-atencion"); },
     listarAdministradores() { return request("/administradores"); },

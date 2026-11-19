@@ -1,6 +1,6 @@
 import { api } from "./api.js";
-import { renderActiveAdmin, renderRegistroCuenta } from "./auth.js?v=20261118c";
-import { renderHome } from "./inicio.js";
+import { renderActiveAdmin, renderRegistroCuenta } from "./auth.js?v=20261118g";
+import { renderHome } from "./inicio.js?v=20261118e";
 import { renderStudents } from "./estudiantes.js";
 import { renderRegister } from "./registrar-estudiante.js";
 import { renderStudentPortal, renderStudentProfile } from "./portal-estudiante.js";

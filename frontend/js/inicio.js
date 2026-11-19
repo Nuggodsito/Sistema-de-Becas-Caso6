@@ -132,12 +132,10 @@ async function renderJuniorHome(content) {
                     <article><strong>${Number(counts.pendientes_revision)}</strong><span>Pendientes de revisión</span></article>
                     <article><strong>${Number(counts.devueltas_estudiante)}</strong><span>Devueltas al estudiante</span></article>
                     <article><strong>${Number(counts.enviadas_senior)}</strong><span>Enviadas al Senior, sin resolver</span></article>
-                    <article><strong>${Number(counts.reasignadas_vacaciones)}</strong><span>Reasignadas por vacaciones</span></article>
                 </div>
                 <section class="junior-availability ${availability.en_vacaciones ? "is-away" : "is-available"}">
                     <strong>${availability.en_vacaciones ? "Disponibilidad: ausencia vigente" : "Disponibilidad: disponible"}</strong>
                     <span>${availabilityText}</span>
-                    ${counts.reasignadas_vacaciones ? `<span>Tienes ${Number(counts.reasignadas_vacaciones)} solicitud(es) que llegaron por reasignación debido a una ausencia.</span>` : ""}
                 </section>
                 <section class="junior-section">
                     <div class="junior-section-heading"><div><h3>Solicitudes asignadas</h3><p>Ordenadas desde la más antigua. Abre una solicitud para revisar su expediente.</p></div>
