@@ -1,11 +1,91 @@
-<main class="contenedor-cuenta"><a href="#publico">← Volver al inicio</a><h2>Crear cuenta de estudiante</h2><p>Si ya existe una ficha administrativa, usa la misma cédula y el correo registrado en esa ficha para vincularla.</p><div id="account-message" aria-live="polite"></div><form id="account-form" class="tarjeta-formulario">
-    <label for="cedula-cuenta">Cédula</label><input id="cedula-cuenta" name="cedula" maxlength="11" inputmode="numeric" placeholder="8-123-1234" required>
-    <label for="nombre-cuenta">Nombre</label><input id="nombre-cuenta" name="nombre" maxlength="100" autocomplete="given-name" required>
-    <label for="apellido-cuenta">Apellido</label><input id="apellido-cuenta" name="apellido" maxlength="100" autocomplete="family-name" required>
-    <label for="correo-cuenta">Correo</label><input id="correo-cuenta" name="correo" type="email" maxlength="150" required>
-    <label for="telefono-cuenta">Teléfono</label><input id="telefono-cuenta" name="telefono" type="tel" maxlength="9" inputmode="numeric" pattern="(?:[0-9]{8}|[0-9]{4}[- ][0-9]{4})" title="Ingrese un teléfono panameño de 8 dígitos, por ejemplo 61234567 o 6123-4567." autocomplete="tel" required>
-    <label for="centro-atencion-cuenta">Centro IFARHU que te atiende</label><select id="centro-atencion-cuenta" name="centro_atencion_id" required><option value="">Cargando centros de atención...</option></select>
-    <label for="contrasena-cuenta">Contraseña (mínimo 8 caracteres)</label><input id="contrasena-cuenta" name="contrasena" type="password" minlength="8" autocomplete="new-password" required>
-    <label for="confirmar-cuenta">Confirmar contraseña</label><input id="confirmar-cuenta" name="confirmar_contrasena" type="password" minlength="8" autocomplete="new-password" required>
-    <button type="submit" class="boton-primario">Crear cuenta</button><p>¿Ya tienes una cuenta? <a href="/login.html">Inicia sesión</a>.</p>
-</form></main>
+<main class="contenedor-cuenta">
+    <a href="#publico">← Volver al inicio</a>
+    <h2>Crear cuenta de estudiante</h2>
+    <div id="account-message" aria-live="polite"></div>
+    <form id="account-form" class="tarjeta-formulario">
+        <div class="form-group">
+            <label for="cedula-cuenta">Cédula</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                    <circle cx="8.5" cy="11" r="2"></circle>
+                    <path d="M5.5 16c.7-1.3 1.7-2 3-2s2.3.7 3 2M14 10h4M14 14h4"></path>
+                </svg>
+                <input id="cedula-cuenta" name="cedula" maxlength="11" inputmode="numeric" placeholder="8-123-1234" autocomplete="off" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="nombre-cuenta">Nombre</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"></circle>
+                    <path d="M4 21v-2a8 8 0 0 1 16 0v2"></path>
+                </svg>
+                <input id="nombre-cuenta" name="nombre" maxlength="100" autocomplete="given-name" placeholder="Tu nombre" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="apellido-cuenta">Apellido</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"></circle>
+                    <path d="M4 21v-2a8 8 0 0 1 16 0v2"></path>
+                </svg>
+                <input id="apellido-cuenta" name="apellido" maxlength="100" autocomplete="family-name" placeholder="Tu apellido" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="correo-cuenta">Correo</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                    <path d="m3 7 9 6 9-6"></path>
+                </svg>
+                <input id="correo-cuenta" name="correo" type="email" maxlength="150" autocomplete="email" placeholder="nombre@correo.com" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="telefono-cuenta">Teléfono</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <path d="M5 4h3l2 5-2 2c1 2 3 4 5 5l2-2 5 2v3c0 1-1 2-2 2C10 21 3 14 3 6c0-1 1-2 2-2Z"></path>
+                </svg>
+                <input id="telefono-cuenta" name="telefono" type="tel" maxlength="9" inputmode="numeric" pattern="(?:[0-9]{8}|[0-9]{4}[- ][0-9]{4})" title="Ingrese un teléfono panameño de 8 dígitos, por ejemplo 61234567 o 6123-4567." autocomplete="tel" placeholder="6123-4567" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="centro-atencion-cuenta">Centro IFARHU que te atiende</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path>
+                    <circle cx="12" cy="10" r="2.5"></circle>
+                </svg>
+                <select id="centro-atencion-cuenta" name="centro_atencion_id" required>
+                    <option value="">Cargando centros de atención...</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="contrasena-cuenta">Contraseña (mínimo 8 caracteres)</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <rect x="4" y="10" width="16" height="11" rx="2"></rect>
+                    <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+                </svg>
+                <input id="contrasena-cuenta" name="contrasena" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres" required>
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="confirmar-cuenta">Confirmar contraseña</label>
+            <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <rect x="4" y="10" width="16" height="11" rx="2"></rect>
+                    <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+                </svg>
+                <input id="confirmar-cuenta" name="confirmar_contrasena" type="password" minlength="8" autocomplete="new-password" placeholder="Repite tu contraseña" required>
+            </div>
+        </div>
+        <button type="submit" class="boton-primario">Crear cuenta</button>
+        <p class="registration-login-prompt">¿Ya tienes una cuenta? <a href="/login.html">Inicia sesión</a>.</p>
+    </form>
+</main>

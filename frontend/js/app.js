@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { renderActiveAdmin, renderRegistroCuenta } from "./auth.js";
+import { renderActiveAdmin, renderRegistroCuenta } from "./auth.js?v=20261118c";
 import { renderHome } from "./inicio.js";
 import { renderStudents } from "./estudiantes.js";
 import { renderRegister } from "./registrar-estudiante.js";

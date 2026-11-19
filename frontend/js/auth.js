@@ -26,7 +26,7 @@ export function renderActiveAdmin() {
 }
 
 export async function renderRegistroCuenta(app) {
-    app.innerHTML = await loadView("views/registro-cuenta.html");
+    app.innerHTML = await loadView("views/registro-cuenta.html?v=20261118c");
     const form = document.querySelector("#account-form");
     const message = document.querySelector("#account-message");
     const centerSelect = document.querySelector("#centro-atencion-cuenta");
