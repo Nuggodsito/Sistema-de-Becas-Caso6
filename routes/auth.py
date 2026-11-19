@@ -1,24 +1,61 @@
 import re
+from pathlib import Path
+from uuid import uuid4
 
-from flask import Blueprint, current_app, jsonify
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from api import body, error, issue_token
 from extensions import db
-from models import Administrador, CentroAtencion, CuentaEstudiante, Estudiante
+from models import Administrador, CentroAtencion, CuentaEstudiante, Documento, Estudiante, TipoDocumento
+from routes.documento import validate_upload
 from review_workflow import admin_availability, process_due_absences
 from audit_log import register_admin_login
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
 
 
-def valid_panama_id(value):
-    if not re.fullmatch(r"\d+(?:-\d+){0,2}", value) or len(value.replace("-", "")) != 8:
+def normalize_student_identifier(value):
+    return re.sub(r"\s+", "", value).upper()
+
+
+def student_identifier_prefix(value):
+    value = normalize_student_identifier(value)
+    prefix = re.match(r"^(PE|N|AV|E)(?:-|(?=\d)|$)", value)
+    if prefix:
+        return prefix.group(1)
+    numeric = re.match(r"^(\d{1,2})-", value)
+    if numeric:
+        return str(int(numeric.group(1)))
+    return str(int(value[0])) if re.fullmatch(r"\d{8}", value) else None
+
+
+def valid_student_identifier(value):
+    if not isinstance(value, str):
         return False
-    groups = value.split("-")
-    return len(groups) == 1 or (len(groups) == 3 and len(groups[0]) <= 2
-                                and len(groups[1]) <= 4 and len(groups[2]) <= 6)
+    value = normalize_student_identifier(value)
+    if re.fullmatch(r"\d{8}", value):
+        return 1 <= int(value[0]) <= 9
+    numeric = re.fullmatch(r"(\d{1,2})-(\d{1,4})-(\d{1,6})", value)
+    if numeric:
+        prefix = int(numeric.group(1))
+        return 1 <= prefix <= 13 and len(value.replace("-", "")) == 8
+    prefixed = re.fullmatch(r"(PE|N|AV|E)-?(\d+(?:[./-][A-Z0-9]+)*)", value)
+    return bool(
+        prefixed
+        and len(value) <= 20
+        and len(re.sub(r"[./-]", "", prefixed.group(2))) >= 3
+    )
+
+
+def student_identifier_column():
+    return func.replace(func.replace(func.upper(Estudiante.cedula), "-", ""), " ", "")
+
+
+def student_identifier_key(value):
+    return re.sub(r"[-\s]", "", normalize_student_identifier(value))
 
 
 def valid_person_name(value):
@@ -55,9 +92,9 @@ def login():
                                              "provincia": admin.centro_atencion.provincia if admin.centro_atencion else None,
                                              **availability}), 200
     account = db.session.query(CuentaEstudiante).filter_by(correo=identifier.lower()).first()
-    if not account and valid_panama_id(identifier):
+    if not account and valid_student_identifier(identifier):
         account = db.session.query(CuentaEstudiante).join(Estudiante).filter(
-            func.replace(Estudiante.cedula, "-", "") == identifier.replace("-", "")
+            student_identifier_column() == student_identifier_key(identifier)
         ).first()
     if account and check_password_hash(account.contrasena_hash, password):
         student = account.estudiante
@@ -70,24 +107,28 @@ def login():
 
 @bp.post("/registro-estudiante")
 def registrar_cuenta_estudiante():
-    data = body()
+    data = request.form.to_dict() if request.mimetype == "multipart/form-data" else body()
+    migration_certificate = request.files.get("constancia_migratoria")
     required = ("cedula", "nombre", "apellido", "correo", "telefono", "contrasena")
     if not data or any(not isinstance(data.get(field), str) or not data[field].strip() for field in required):
         return error("Complete cédula, nombre, apellido, correo y contraseña.", 400)
     center_id = data.get("centro_atencion_id")
+    if isinstance(center_id, str) and center_id.isdecimal():
+        center_id = int(center_id)
     if type(center_id) is not int:
         return error("Seleccione el centro de atención que le corresponde.", 400)
     center = db.session.get(CentroAtencion, center_id)
     if not center or not center.activo:
         return error("El centro de atención seleccionado no existe o está inactivo.", 400)
-    cedula, correo = data["cedula"].strip(), data["correo"].strip().lower()
+    cedula = normalize_student_identifier(data["cedula"])
+    correo = data["correo"].strip().lower()
     password = data["contrasena"]
     if len(correo) > 150 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", correo):
         return error("Ingrese un correo válido.", 400)
     if len(password) < 8:
         return error("La contraseña debe tener al menos 8 caracteres.", 400)
-    if not valid_panama_id(cedula):
-        return error("La cédula debe tener 8 dígitos; puede usar guiones, por ejemplo 8-123-1234.", 400)
+    if not valid_student_identifier(cedula):
+        return error("Use una cédula con prefijo 1–13 o un carné con prefijo PE, N, AV o E.", 400)
     if len(cedula) > 20 or len(data["nombre"].strip()) > 100 or len(data["apellido"].strip()) > 100:
         return error("Revise la longitud de los datos ingresados.", 400)
     if not valid_person_name(data["nombre"].strip()) or not valid_person_name(data["apellido"].strip()):
@@ -97,8 +138,28 @@ def registrar_cuenta_estudiante():
         return error("El teléfono debe tener exactamente 8 dígitos.", 400)
     telefono = re.sub(r"[-\s]", "", telefono_input)
 
+    prefix = student_identifier_prefix(cedula)
+    years_of_residence = None
+    if prefix == "E":
+        raw_years = data.get("anios_residencia")
+        if not isinstance(raw_years, str) or not re.fullmatch(r"\d+", raw_years):
+            return error("Para el prefijo E, indique más de 10 años de residencia en Panamá.", 400)
+        years_of_residence = int(raw_years)
+        if not 10 < years_of_residence <= 120:
+            return error("Para el prefijo E, la residencia debe ser mayor de 10 años.", 400)
+    elif migration_certificate and migration_certificate.filename:
+        return error("La certificación migratoria solo se requiere para documentos con prefijo E.", 400)
+
+    if migration_certificate and not migration_certificate.filename:
+        migration_certificate = None
+    certificate_extension = None
+    if migration_certificate:
+        certificate_extension, upload_error = validate_upload(migration_certificate)
+        if upload_error:
+            return upload_error
+
     student = db.session.query(Estudiante).filter(
-        func.replace(Estudiante.cedula, "-", "") == cedula.replace("-", "")
+        student_identifier_column() == student_identifier_key(cedula)
     ).first()
     if student:
         # Reclamo de ficha previamente creada por un administrador: ambos datos deben coincidir.
@@ -110,25 +171,79 @@ def registrar_cuenta_estudiante():
             return error("El centro de atención no coincide con la ficha existente. Contacte al administrador.", 409)
         if not student.centro_atencion_id:
             student.centro_atencion_id = center.id
-    else:
-        student = Estudiante(cedula=cedula, nombre=data["nombre"].strip(),
-                             apellido=data["apellido"].strip(), correo=correo,
-                             telefono=telefono, centro_atencion_id=center.id)
+
+    certificate_type = None
+    verified_certificate_exists = False
+    if prefix == "E":
+        certificate_type = db.session.query(TipoDocumento).filter(
+            func.lower(TipoDocumento.nombre) == "certificación migratoria".lower()
+        ).first()
+        if not certificate_type:
+            return error("No está configurado el tipo de documento Certificación migratoria.", 400)
+        if student:
+            verified_certificate_exists = db.session.query(Documento.id).filter_by(
+                estudiante_id=student.id,
+                tipo_documento_id=certificate_type.id,
+                estado="verificado",
+            ).first() is not None
+        if not verified_certificate_exists and not migration_certificate:
+            return error(
+                "Adjunte la certificación migratoria o use una ya verificada en su ficha.",
+                400,
+            )
+
+    if not student:
+        student = Estudiante(
+            cedula=cedula,
+            nombre=data["nombre"].strip(),
+            apellido=data["apellido"].strip(),
+            correo=correo,
+            telefono=telefono,
+            centro_atencion_id=center.id,
+        )
         db.session.add(student)
         try:
             db.session.flush()
-        except Exception:
+        except IntegrityError:
             db.session.rollback()
             return error("No se pudo crear la ficha; verifica que la cédula no esté duplicada.", 409)
+
     # El correo de acceso siempre queda sincronizado con el perfil vinculado.
     student.correo = correo
+    if prefix == "E":
+        student.es_extranjero = True
+        student.nacionalidad = "extranjera"
+        student.anios_residencia = years_of_residence
     account = CuentaEstudiante(estudiante_id=student.id, correo=correo,
                                contrasena_hash=generate_password_hash(password))
     db.session.add(account)
+    stored_path = None
+    if prefix == "E" and migration_certificate and not verified_certificate_exists:
+        stored_name = f"{uuid4().hex}.{certificate_extension}"
+        stored_path = Path(current_app.config["UPLOAD_FOLDER"]) / stored_name
+        stored_path.parent.mkdir(parents=True, exist_ok=True)
+        migration_certificate.save(stored_path)
+        db.session.add(Documento(
+            estudiante_id=student.id,
+            tipo_documento_id=certificate_type.id,
+            ruta_archivo=stored_name,
+        ))
     try:
         db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if stored_path:
+            stored_path.unlink(missing_ok=True)
+        return error("No se pudo crear la cuenta; verifica si la cédula o el correo ya están registrados.", 409)
     except Exception:
         db.session.rollback()
-        return error("No se pudo crear la cuenta; verifica si la cédula o el correo ya están registrados.", 409)
-    return jsonify(mensaje="Cuenta creada. Inicia sesión para completar tu solicitud.",
+        if stored_path:
+            stored_path.unlink(missing_ok=True)
+        raise
+    message = "Cuenta creada. Inicia sesión para completar tu solicitud."
+    if prefix == "E" and not verified_certificate_exists:
+        message = "Cuenta creada. La certificación migratoria quedó pendiente de verificación. Inicia sesión para completar tu solicitud."
+    elif prefix == "E":
+        message = "Cuenta creada; la certificación migratoria de tu ficha ya está verificada. Inicia sesión para completar tu solicitud."
+    return jsonify(mensaje=message,
                    estudiante_id=student.id), 201
