@@ -150,7 +150,7 @@ Lista tipos disponibles. Respuesta `200`: `[ {"id":1,"nombre":"Identificación"}
 
 ### `POST /documentos`
 
-Carga un PDF o imagen (`PNG`, `JPG`, `JPEG`) de hasta 10 MB. Usa `multipart/form-data` con los campos `estudiante_id`, `tipo_documento_id` y `archivo` (el archivo binario). El estado inicial es `pendiente`.
+Carga un PDF o imagen (`PNG`, `JPG`, `JPEG`) de hasta 4 MB (configurable con `MAX_UPLOAD_MB`). Usa `multipart/form-data` con los campos `estudiante_id`, `tipo_documento_id` y `archivo` (el archivo binario). El estado inicial es `pendiente`.
 
 Respuesta `201`:
 
@@ -158,7 +158,7 @@ Respuesta `201`:
 {"id":8,"estudiante_id":12,"tipo_documento_id":1,"tipo_documento":"Identificación","ruta_archivo":"<nombre-generado>.pdf","fecha_carga":"2026-09-26T10:00:00","estado":"pendiente"}
 ```
 
-Errores: `400` por archivo/campos/formato inválidos o tipo inexistente; `401` sin token; `404` si no existe el estudiante; `413` si excede 10 MB. La ruta es una referencia interna del servidor y no una URL pública de descarga.
+Errores: `400` por archivo/campos/formato inválidos o tipo inexistente; `401` sin token; `404` si no existe el estudiante; `413` si excede el límite (4 MB por defecto). La ruta es una referencia interna del servidor y no una URL pública de descarga.
 
 ### `PATCH /documentos/<id>/estado`
 
@@ -274,7 +274,7 @@ transferencia ni se integra un proveedor bancario.
 | POST | `/pagos/{id}/simular` | Admin Senior | Cambia un pago pendiente a `pagado_simulado` o `fallido_simulado`; requiere `{"resultado":"exitoso"}` o `{"resultado":"fallido"}`. |
 | POST | `/pagos/{id}/cancelar` | Admin Senior | Cancela un pago pendiente. |
 | GET | `/estudiante/cuenta-bancaria` | Estudiante | Consulta su cuenta activa, estado de certificación y número enmascarado. |
-| POST | `/estudiante/cuenta-bancaria` | Estudiante | Registra/actualiza cuenta y sube certificación bancaria PDF (máx. 10 MB); el banco es texto libre. |
+| POST | `/estudiante/cuenta-bancaria` | Estudiante | Registra/actualiza cuenta y sube certificación bancaria PDF (máx. 4 MB); el banco es texto libre. |
 | GET | `/estudiante/cuenta-bancaria/certificacion` | Estudiante | Descarga su certificación PDF. |
 | DELETE | `/estudiante/cuenta-bancaria/certificacion` | Estudiante | Elimina el archivo y reinicia su revisión. |
 | GET | `/estudiantes/{id}/cuenta-bancaria/certificacion` | Admin Senior | Descarga certificación del estudiante dentro de su alcance. |

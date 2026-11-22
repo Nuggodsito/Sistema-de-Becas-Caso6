@@ -1,4 +1,4 @@
-from flask import Flask, jsonify
+from flask import Flask, current_app, jsonify
 from flask_cors import CORS
 from sqlalchemy.exc import IntegrityError
 
@@ -26,7 +26,7 @@ def create_app(config_object=Config):
     db.init_app(app)
     register_audit_listeners()
     allowed_origins = {
-        app.config["FRONTEND_ORIGIN"],
+        *(origin.strip().rstrip("/") for origin in app.config["FRONTEND_ORIGIN"].split(",") if origin.strip()),
         "http://localhost:8000",
         "http://127.0.0.1:8000",
     }
@@ -49,7 +49,8 @@ def create_app(config_object=Config):
 
     @app.errorhandler(413)
     def too_large(_error):
-        return jsonify(error="El archivo supera el límite de 10 MB."), 413
+        limit = current_app.config.get("MAX_UPLOAD_MB", 4)
+        return jsonify(error=f"El archivo supera el límite de {limit} MB."), 413
 
     @app.errorhandler(500)
     def internal_error(_error):

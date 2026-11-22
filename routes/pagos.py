@@ -1,8 +1,7 @@
 from datetime import datetime
-from uuid import uuid4
 from decimal import Decimal, InvalidOperation
 
-from flask import Blueprint, g, jsonify, request, send_file
+from flask import Blueprint, g, jsonify, request
 
 from api import (admin_can_access_student, body, error, mask_account_number,
                  parse_date, payment_json, require_admin_role, require_auth,
@@ -12,7 +11,8 @@ from models import (Administrador, Beca, CuentaBancariaEstudiante, Estudiante,
                     HistorialPago, Pago)
 
 from review_workflow import bogota_now
-from routes.documento import safe_upload_path, validate_upload
+from routes.documento import store_upload, validate_upload
+from storage import delete_file, is_valid_name, send_stored_file
 from werkzeug.utils import secure_filename
 
 bp = Blueprint("pagos", __name__)
@@ -221,16 +221,11 @@ def guardar_cuenta_con_certificacion():
     old = (db.session.query(CuentaBancariaEstudiante)
            .filter_by(estudiante_id=student_id, estado="activa").first())
     same_account = bool(old and all(getattr(old, key) == data[key].strip() for key in keys))
-    replaced_file = safe_upload_path(old.certificacion_ruta) if same_account and old.certificacion_ruta else None
-    if same_account and old.certificacion_ruta and replaced_file is None:
+    replaced_file = old.certificacion_ruta if same_account and old.certificacion_ruta else None
+    if replaced_file and not is_valid_name(replaced_file):
         return error("La ruta de la certificacion guardada no es valida.", 400)
 
-    stored_name = f"{uuid4().hex}.pdf"
-    destination = safe_upload_path(stored_name)
-    if destination is None:
-        return error("No se pudo preparar la ruta de almacenamiento del PDF.", 500)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    upload.save(destination)
+    stored_name = store_upload(upload, "pdf")
 
     if same_account:
         account = old
@@ -259,10 +254,10 @@ def guardar_cuenta_con_certificacion():
         db.session.commit()
     except Exception:
         db.session.rollback()
-        destination.unlink(missing_ok=True)
+        delete_file(stored_name)
         raise
     if replaced_file:
-        replaced_file.unlink(missing_ok=True)
+        delete_file(replaced_file)
     return jsonify(_student_account(account)), 201
 
 
@@ -310,8 +305,8 @@ def eliminar_certificacion_estudiante():
                .filter_by(estudiante_id=student_id, estado="activa").first())
     if not account or not account.certificacion_ruta:
         return error("No hay una certificacion bancaria cargada.", 404)
-    path = safe_upload_path(account.certificacion_ruta)
-    if path is None:
+    stored_name = account.certificacion_ruta
+    if not is_valid_name(stored_name):
         return error("La ruta de la certificacion guardada no es valida.", 400)
     account.certificacion_ruta = None
     account.certificacion_nombre_archivo = None
@@ -321,7 +316,7 @@ def eliminar_certificacion_estudiante():
     account.certificacion_observacion = None
     account.fecha_actualizacion = datetime.now()
     db.session.commit()
-    path.unlink(missing_ok=True)
+    delete_file(stored_name)
     return jsonify(_student_account(account))
 
 
@@ -337,11 +332,14 @@ def descargar_certificacion_estudiante():
 def _send_bank_certificate(account):
     if not account or not account.certificacion_ruta:
         return error("No hay una certificacion bancaria cargada.", 404)
-    path = safe_upload_path(account.certificacion_ruta)
-    if path is None or not path.is_file():
+    response = None
+    if is_valid_name(account.certificacion_ruta):
+        response = send_stored_file(account.certificacion_ruta, "application/pdf",
+                                    account.certificacion_nombre_archivo or "certificacion_bancaria.pdf",
+                                    as_attachment=True)
+    if response is None:
         return error("No se encontro el archivo de certificacion bancaria.", 404)
-    return send_file(path, mimetype="application/pdf", as_attachment=True,
-                     download_name=account.certificacion_nombre_archivo or "certificacion_bancaria.pdf")
+    return response
 
 
 @bp.get("/estudiantes/<int:student_id>/cuenta-bancaria/certificacion")

@@ -2,7 +2,6 @@ import re
 import unicodedata
 from datetime import date, datetime
 from decimal import Decimal
-from uuid import uuid4
 
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func, or_
@@ -16,7 +15,8 @@ from models import (
     HistorialAsignacionSolicitud, RegistroAuditoria, SolicitudBeca,
     TipoBeca, TipoDocumento,
 )
-from routes.documento import safe_upload_path, validate_upload
+from routes.documento import store_upload, validate_upload
+from storage import delete_file, is_valid_name
 from routes.estudiantes import validate_student_payload
 from review_workflow import admin_availability, bogota_now, eligible_reviewers, record_assignment
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
@@ -472,12 +472,7 @@ def subir_documento_solicitud(application_id):
     if not document_type:
         return error("Tipo de documento no encontrado.", 400)
 
-    stored_name = f"{uuid4().hex}.{extension}"
-    target = safe_upload_path(stored_name)
-    if target is None:
-        return error("No se pudo determinar una ruta segura para el archivo.", 500)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    upload.save(target)
+    stored_name = store_upload(upload, extension)
     document = Documento(
         estudiante_id=application.estudiante_id,
         solicitud_id=application.id,
@@ -489,7 +484,7 @@ def subir_documento_solicitud(application_id):
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        target.unlink(missing_ok=True)
+        delete_file(stored_name)
         return error("No se pudo asociar el documento con la solicitud.", 409)
     return jsonify({
         "id": document.id,
@@ -516,8 +511,8 @@ def eliminar_documento_solicitud(application_id, document_id):
     ).first()
     if not document:
         return error("El archivo no pertenece a este borrador o ya fue eliminado.", 404)
-    target = safe_upload_path(document.ruta_archivo)
-    if target is None:
+    stored_name = document.ruta_archivo
+    if not is_valid_name(stored_name):
         return error("La ruta del archivo guardado no es válida.", 400)
     db.session.delete(document)
     try:
@@ -525,7 +520,7 @@ def eliminar_documento_solicitud(application_id, document_id):
     except IntegrityError:
         db.session.rollback()
         return error("No se pudo eliminar el documento.", 409)
-    target.unlink(missing_ok=True)
+    delete_file(stored_name)
     return jsonify({"mensaje": "Archivo eliminado de la solicitud."})
 
 

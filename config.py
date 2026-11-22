@@ -2,17 +2,45 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
+from sqlalchemy.pool import NullPool
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
+ON_VERCEL = bool(os.getenv("VERCEL"))
+
+
+def _database_url():
+    url = os.getenv("DATABASE_URL")
+    # SQLAlchemy 2 no acepta el esquema antiguo "postgres://", y desde 2.1 el
+    # driver por defecto de "postgresql://" es psycopg 3. Se fija psycopg2,
+    # que es el que instala requirements.txt.
+    for scheme in ("postgres://", "postgresql://"):
+        if url and url.startswith(scheme):
+            return "postgresql+psycopg2://" + url[len(scheme):]
+    return url
+
 
 class Config:
-    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
+    SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # En Vercel cada invocación puede ser una instancia nueva: no se mantiene un
+    # pool propio y se delega en el pooler de Supabase (puerto 6543).
+    SQLALCHEMY_ENGINE_OPTIONS = {"poolclass": NullPool} if ON_VERCEL else {"pool_pre_ping": True}
     SECRET_KEY = os.getenv("SECRET_KEY", "")
     TOKEN_TTL_SECONDS = int(os.getenv("TOKEN_TTL_SECONDS", "3600"))
+
+    # Archivos: "local" (disco) o "supabase" (Supabase Storage). Ver storage.py.
+    STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "")
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", str(BASE_DIR / "uploads"))
-    # Allow a 10 MB file plus the multipart/form-data envelope.
-    MAX_CONTENT_LENGTH = 11 * 1024 * 1024
+    SUPABASE_URL = os.getenv("SUPABASE_URL", "")
+    SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "documentos")
+
+    # Vercel rechaza peticiones de más de 4.5 MB, por eso el límite es 4 MB.
+    MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "4"))
+    # Archivo más el sobre multipart/form-data.
+    MAX_CONTENT_LENGTH = MAX_UPLOAD_MB * 1024 * 1024 + 512 * 1024
+
+    # Uno o varios orígenes separados por comas.
     FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:8000")

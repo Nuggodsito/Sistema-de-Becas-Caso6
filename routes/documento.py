@@ -1,17 +1,22 @@
 from mimetypes import guess_type
-from pathlib import Path
+from pathlib import PurePosixPath
 from uuid import uuid4
 
-from flask import Blueprint, current_app, g, jsonify, request, send_file
+from flask import Blueprint, current_app, g, jsonify, request
 from werkzeug.utils import secure_filename
 
 from api import admin_can_access_student, document_json, error, require_auth, require_admin_role
 from extensions import db
 from models import Documento, Estudiante, TipoDocumento
+from storage import delete_file, is_valid_name, save_upload, send_stored_file
 
 bp = Blueprint("documentos", __name__)
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg"}
-MAX_FILE_SIZE = 10 * 1024 * 1024
+CONTENT_TYPES = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+
+
+def max_upload_mb():
+    return current_app.config.get("MAX_UPLOAD_MB", 4)
 
 
 def validate_upload(upload):
@@ -24,8 +29,8 @@ def validate_upload(upload):
     upload.stream.seek(0, 2)
     file_size = upload.stream.tell()
     upload.stream.seek(0)
-    if file_size > MAX_FILE_SIZE:
-        return None, error("El archivo supera el límite de 10 MB.", 413)
+    if file_size > max_upload_mb() * 1024 * 1024:
+        return None, error(f"El archivo supera el límite de {max_upload_mb()} MB.", 413)
     signature = upload.stream.read(8)
     upload.stream.seek(0)
     valid_signature = (
@@ -38,12 +43,11 @@ def validate_upload(upload):
     return extension, None
 
 
-def safe_upload_path(filename):
-    root = Path(current_app.config["UPLOAD_FOLDER"]).resolve()
-    path = (root / filename).resolve()
-    if root not in path.parents:
-        return None
-    return path
+def store_upload(upload, extension):
+    """Guarda el archivo validado con un nombre aleatorio y devuelve ese nombre."""
+    stored_name = f"{uuid4().hex}.{extension}"
+    save_upload(stored_name, upload, CONTENT_TYPES.get(extension))
+    return stored_name
 
 
 def student_in_admin_scope(student):
@@ -73,17 +77,14 @@ def crear():
         return error("No tienes acceso a estudiantes de otro centro o provincia.", 403)
     if not db.session.get(TipoDocumento, type_id):
         return error("Tipo de documento no encontrado.", 400)
-    stored_name = f"{uuid4().hex}.{extension}"
-    destination = Path(current_app.config["UPLOAD_FOLDER"]) / stored_name
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    upload.save(destination)
+    stored_name = store_upload(upload, extension)
     doc = Documento(estudiante_id=student_id, tipo_documento_id=type_id, ruta_archivo=stored_name)
     try:
         db.session.add(doc)
         db.session.commit()
     except Exception:
         db.session.rollback()
-        destination.unlink(missing_ok=True)
+        delete_file(stored_name)
         raise
     return jsonify(document_json(doc)), 201
 
@@ -106,21 +107,18 @@ def reemplazar(document_id):
     if upload_error:
         return upload_error
 
-    old_path = safe_upload_path(doc.ruta_archivo)
-    if old_path is None:
+    old_name = doc.ruta_archivo
+    if not is_valid_name(old_name):
         return error("La ruta del documento guardado no es válida.", 400)
-    stored_name = f"{uuid4().hex}.{extension}"
-    new_path = safe_upload_path(stored_name)
-    new_path.parent.mkdir(parents=True, exist_ok=True)
-    upload.save(new_path)
+    stored_name = store_upload(upload, extension)
     doc.ruta_archivo = stored_name
     try:
         db.session.commit()
     except Exception:
         db.session.rollback()
-        new_path.unlink(missing_ok=True)
+        delete_file(stored_name)
         raise
-    old_path.unlink(missing_ok=True)
+    delete_file(old_name)
     return jsonify(document_json(doc))
 
 
@@ -132,12 +130,12 @@ def eliminar(document_id):
         return error("Documento no encontrado.", 404)
     if not student_in_admin_scope(db.session.get(Estudiante, doc.estudiante_id)):
         return error("No tienes acceso a documentos de otro centro o provincia.", 403)
-    path = safe_upload_path(doc.ruta_archivo)
-    if path is None:
+    stored_name = doc.ruta_archivo
+    if not is_valid_name(stored_name):
         return error("La ruta del documento guardado no es válida.", 400)
     db.session.delete(doc)
     db.session.commit()
-    path.unlink(missing_ok=True)
+    delete_file(stored_name)
     return jsonify({"mensaje": "Documento eliminado correctamente."})
 
 
@@ -185,10 +183,12 @@ def archivo(document_id):
             and doc.solicitud
             and doc.solicitud.junior_asignado_id != g.auth_claims.get("admin_id")):
         return error("Esta solicitud está asignada a otro administrador Junior.", 403)
-    path = safe_upload_path(doc.ruta_archivo)
-    if path is None or not path.is_file():
+    response = None
+    if is_valid_name(doc.ruta_archivo):
+        name = PurePosixPath(doc.ruta_archivo).name
+        mime_type = guess_type(name)[0] or "application/octet-stream"
+        suffix = PurePosixPath(name).suffix.lower() or ".bin"
+        response = send_stored_file(doc.ruta_archivo, mime_type, f"documento-{doc.id}{suffix}", as_attachment=False)
+    if response is None:
         return error("El archivo no existe en el almacenamiento.", 404)
-    mime_type = guess_type(path.name)[0] or "application/octet-stream"
-    suffix = path.suffix.lower() or ".bin"
-    return send_file(path, mimetype=mime_type, as_attachment=False,
-                     download_name=f"documento-{doc.id}{suffix}", conditional=True)
+    return response

@@ -12,7 +12,7 @@ Este repositorio contiene únicamente la API REST. No renderiza páginas HTML ni
 - Modelos SQLAlchemy mapeados a las tablas existentes en Supabase. La aplicación no crea ni migra las tablas de Supabase.
 - Rutas implementadas para autenticación, estudiantes, universidades, becas, pagos y documentos.
 - Respuestas JSON y validación de las entradas. Las rutas, salvo login y salud, requieren un token Bearer firmado.
-- Los documentos PDF e imágenes se guardan en disco local, con límite de 10 MB. La ruta que se guarda en la base es una referencia interna; no existe todavía una ruta HTTP para descargar los archivos.
+- Los documentos PDF e imágenes se guardan en disco local o en Supabase Storage (ver `storage.py`), con límite de 4 MB. La ruta que se guarda en la base es una referencia interna; no existe todavía una ruta HTTP para descargar los archivos.
 - Guía de integración del frontend disponible en `GUIA_API.md`.
 - Suite Robot Framework en `tests/robot/api.robot`: 7 pruebas pasaron en la ejecución local contra SQLite aislado.
 - La conectividad a Supabase fue verificada mediante una consulta `SELECT 1`. La suite Robot aún no se ha ejecutado contra el esquema remoto.

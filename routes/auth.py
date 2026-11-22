@@ -1,6 +1,4 @@
 import re
-from pathlib import Path
-from uuid import uuid4
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func
@@ -10,7 +8,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from api import body, error, issue_token
 from extensions import db
 from models import Administrador, CentroAtencion, CuentaEstudiante, Documento, Estudiante, TipoDocumento
-from routes.documento import validate_upload
+from routes.documento import store_upload, validate_upload
+from storage import delete_file
 from review_workflow import admin_availability, process_due_absences
 from audit_log import register_admin_login
 
@@ -217,12 +216,9 @@ def registrar_cuenta_estudiante():
     account = CuentaEstudiante(estudiante_id=student.id, correo=correo,
                                contrasena_hash=generate_password_hash(password))
     db.session.add(account)
-    stored_path = None
+    stored_name = None
     if prefix == "E" and migration_certificate and not verified_certificate_exists:
-        stored_name = f"{uuid4().hex}.{certificate_extension}"
-        stored_path = Path(current_app.config["UPLOAD_FOLDER"]) / stored_name
-        stored_path.parent.mkdir(parents=True, exist_ok=True)
-        migration_certificate.save(stored_path)
+        stored_name = store_upload(migration_certificate, certificate_extension)
         db.session.add(Documento(
             estudiante_id=student.id,
             tipo_documento_id=certificate_type.id,
@@ -232,13 +228,13 @@ def registrar_cuenta_estudiante():
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        if stored_path:
-            stored_path.unlink(missing_ok=True)
+        if stored_name:
+            delete_file(stored_name)
         return error("No se pudo crear la cuenta; verifica si la cédula o el correo ya están registrados.", 409)
     except Exception:
         db.session.rollback()
-        if stored_path:
-            stored_path.unlink(missing_ok=True)
+        if stored_name:
+            delete_file(stored_name)
         raise
     message = "Cuenta creada. Inicia sesión para completar tu solicitud."
     if prefix == "E" and not verified_certificate_exists:

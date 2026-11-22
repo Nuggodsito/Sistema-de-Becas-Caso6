@@ -1,0 +1,13 @@
+.venv/
+venv/
+.env
+__pycache__/
+uploads/
+results/
+tests/
+migrations/
+*.csv
+*.md
+supa-test.py
+scripts/
+supabase/
