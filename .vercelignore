@@ -11,3 +11,5 @@ migrations/
 supa-test.py
 scripts/
 supabase/
+.env*
+.vercel/
