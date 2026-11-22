@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { escapeHtml, showMessage } from "./ui.js";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
 import { bancosPanama } from "./bancos-panama.js";
 
 const certificationStatus = {
@@ -33,7 +33,7 @@ function accountForm(account = null) {
         <label>Tipo de cuenta<select name="tipo_cuenta" required><option value="">Selecciona el tipo</option><option value="ahorro" ${account?.tipo_cuenta === "ahorro" ? "selected" : ""}>Ahorro</option><option value="corriente" ${account?.tipo_cuenta === "corriente" ? "selected" : ""}>Corriente</option><option value="otro" ${account?.tipo_cuenta === "otro" ? "selected" : ""}>Otro</option></select></label>
         <label>Número de cuenta<input name="numero_cuenta" maxlength="50" autocomplete="off" value="" placeholder="Vuelve a escribir el número de cuenta" required></label>
         <label>Nombre del titular como aparece en el banco<input name="titular" maxlength="150" autocomplete="name" value="${escapeHtml(account?.titular || "")}" required></label>
-        <label class="bank-certification-upload">Certificación bancaria original (PDF)<input name="certificacion" type="file" accept="application/pdf,.pdf" required><small>PDF original, máximo 10 MB. Debe demostrar que eres el único titular.</small></label>
+        <label class="bank-certification-upload">Certificación bancaria original (PDF)<input name="certificacion" type="file" accept="application/pdf,.pdf" required><small>PDF original, máximo ${MAX_UPLOAD_MB} MB. Debe demostrar que eres el único titular.</small></label>
         <label class="bank-sole-owner"><input name="titular_unico_confirmado" type="checkbox" required><span>Declaro que soy el único titular de esta cuenta bancaria.</span></label>
         <div class="bank-account-actions"><button class="boton-primario" type="submit">Guardar cuenta y certificación</button><button class="boton-secundario" type="button" data-cancel-edit>Cancelar</button></div>
     </form>`;
@@ -78,8 +78,8 @@ export async function renderStudentBankAccount(container) {
                 message("Selecciona la certificación bancaria en formato PDF.");
                 return;
             }
-            if (file.size > 10 * 1024 * 1024) {
-                message("El archivo supera el límite de 10 MB.");
+            if (file.size > MAX_UPLOAD_BYTES) {
+                message(`El archivo supera el límite de ${MAX_UPLOAD_MB} MB.`);
                 return;
             }
             const submit = form.querySelector('[type="submit"]');

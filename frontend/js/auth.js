@@ -1,5 +1,5 @@
 import { api } from "./api.js?v=20261118f";
-import { loadView, showMessage } from "./ui.js";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, loadView, showMessage } from "./ui.js";
 
 export function renderActiveAdmin() {
     const admin = api.getUser() || api.getAdmin();
@@ -96,8 +96,8 @@ export async function renderRegistroCuenta(app) {
         }
         const migrationCertificate = data.constancia_migratoria;
         delete data.constancia_migratoria;
-        if (migrationCertificate?.size > 10 * 1024 * 1024) {
-            message.innerHTML = showMessage("La certificación migratoria supera el límite de 10 MB.");
+        if (migrationCertificate?.size > MAX_UPLOAD_BYTES) {
+            message.innerHTML = showMessage(`La certificación migratoria supera el límite de ${MAX_UPLOAD_MB} MB.`);
             return;
         }
         if (!/^\d{8}$/.test(data.telefono.replace(/[-\s]/g, ""))) {

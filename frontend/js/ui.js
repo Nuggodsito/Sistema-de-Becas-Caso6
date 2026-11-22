@@ -1,3 +1,7 @@
+// Límite por archivo; debe coincidir con MAX_UPLOAD_MB del backend.
+export const MAX_UPLOAD_MB = window.APP_CONFIG?.maxUploadMb ?? 4;
+export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
 export async function loadView(path) {
     const response = await fetch(path);
     if (!response.ok) {

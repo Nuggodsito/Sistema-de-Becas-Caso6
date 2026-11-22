@@ -4,13 +4,18 @@ Este directorio contiene el cliente web estático. No requiere Flask, MySQL ni l
 
 ## Configuración
 
-Edita `config.js` si la API no está disponible en `http://localhost:5000`:
+`config.js` elige la URL de la API automáticamente:
 
-```js
-window.APP_CONFIG = {
-    apiBaseUrl: "http://localhost:5000"
-};
-```
+- En `localhost` / `127.0.0.1` usa `http://127.0.0.1:5000` (Flask de desarrollo).
+- En cualquier otro dominio (Vercel) usa `/api`, que `vercel.json` reenvía al backend.
+
+`maxUploadMb` (4 MB) debe coincidir con `MAX_UPLOAD_MB` del backend.
+
+## Despliegue en Vercel
+
+1. Despliega primero el backend y copia su URL (por ejemplo `https://mi-backend.vercel.app`).
+2. En `vercel.json` (raíz del repositorio), reemplaza `https://CAMBIA-ESTO-backend.vercel.app` por esa URL.
+3. Importa este repositorio en Vercel con *Framework Preset* "Other", sin comando de build y con el directorio raíz del repo.
 
 La API debe permitir solicitudes CORS desde el origen donde se sirva este frontend. El token de autenticación se mantiene en `sessionStorage`.
 

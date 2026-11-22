@@ -1,7 +1,7 @@
 import { api } from "./api.js";
-import { escapeHtml, showMessage } from "./ui.js";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = MAX_UPLOAD_BYTES;
 const UNIVERSITY_LEVELS = new Set(["licenciatura", "maestria", "doctorado"]);
 const SCHOOL_LEVELS = new Set(["primaria", "premedia", "media", "tecnico"]);
 const SOCIOECONOMIC_PROGRAMS = new Set(["socioeconomico", "vulnerabilidad", "corregimiento", "trabajo_infantil"]);
@@ -387,7 +387,7 @@ function enlazarAccionesDocumentosExistentes() {
         const documentId = Number(input.dataset.documentId);
         const message = document.querySelector("#existing-documents-message");
         if (file.size > MAX_FILE_SIZE) {
-            message.innerHTML = showMessage(`${file.name} supera el límite de 10 MB.`);
+            message.innerHTML = showMessage(`${file.name} supera el límite de ${MAX_UPLOAD_MB} MB.`);
             input.value = "";
             return;
         }
@@ -696,7 +696,7 @@ function validarExpediente(data, files, revisarDocumentosRequeridos = true) {
         return `Faltan los archivos requeridos: ${labels}.`;
     }
     for (const { file } of files) {
-        if (file.size > MAX_FILE_SIZE) return `${file.name} supera el límite de 10 MB.`;
+        if (file.size > MAX_FILE_SIZE) return `${file.name} supera el límite de ${MAX_UPLOAD_MB} MB.`;
         if (file.size === 0) return `${file.name} está vacío.`;
     }
     if (data.es_extranjero && data.anios_residencia === null) {
