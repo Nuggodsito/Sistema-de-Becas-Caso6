@@ -24,9 +24,19 @@ Pruebas: `python -m unittest discover -s tests -t .`
 3. **Connect → Transaction pooler**: copia la cadena (puerto `6543`) para `DATABASE_URL`. Con funciones serverless evita agotar las conexiones directas.
 4. Si ya tenías archivos en `uploads/`, súbelos con `python scripts/subir_uploads_a_supabase.py` (los nombres se conservan, así que la base de datos no cambia).
 
+## Base nueva y vacía
+
+Con `DATABASE_URL` apuntando a la base nueva:
+
+```powershell
+python scripts/crear_base_nueva.py --csv-dir <carpeta con los *_rows.csv> --usuarios <ruta fuera del repo>\usuarios-prueba.txt
+```
+
+Crea las 16 tablas (`db/esquema_completo.sql`, con RLS activado), carga los catálogos y crea un Senior, un Junior y un estudiante de prueba. No ejecutes después las migraciones de `migrations/`: ya están incluidas.
+
 ## Vercel: backend
 
-Importa este repositorio en Vercel. Detecta Flask por `app.py`; la versión de Python se fija en `.python-version` (3.12). Variables de entorno:
+`vercel.json` fija el preset de Flask: sin él, un proyecto creado desde la CLI se publica como sitio estático y devuelve 404. La versión de Python se fija en `.python-version` (3.12). Variables de entorno:
 
 | Variable | Valor |
 |---|---|
@@ -39,6 +49,10 @@ Importa este repositorio en Vercel. Detecta Flask por `app.py`; la versión de P
 | `FRONTEND_ORIGIN` | URL del frontend en Vercel (solo se usa si se llama a la API sin pasar por `/api`) |
 
 Comprueba `https://<backend>.vercel.app/health` → `{"status":"ok"}`.
+
+**Ojo al cargar variables desde PowerShell 5.1**: `"valor" | vercel env add ...` antepone un BOM invisible (U+FEFF) y la app falla al arrancar. Cárgalas desde el panel de Vercel o desde Python.
+
+**"The commit author doesn't have access to this team"**: Vercel bloquea `vercel deploy` si el autor del último commit no es miembro de la cuenta. La solución es desplegar una copia sin `.git` (`git archive HEAD`) más la carpeta `.vercel`. Así lo hace `desplegar-vercel.ps1`, que está en la carpeta que contiene los dos repos.
 
 ## Vercel: frontend
 
