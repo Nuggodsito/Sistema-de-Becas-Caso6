@@ -58,13 +58,32 @@ Enviar Registro Y Esperar
     ${texto}=    Get Text    css=#account-message .${clase}
     RETURN    ${texto}
 
-Iniciar Sesion
-    [Arguments]    ${usuario}    ${clave}
+Abrir Login
+    [Arguments]    ${usuario}
     Go To    ${BASE_URL}/login.html
     Fill Text    css=input[name="usuario"]    ${usuario}
-    Fill Secret    css=input[name="contrasena"]    $clave
+
+Entrar
     Click    css=#login-button
     Wait For Elements State    css=#view-content    visible    timeout=30s
+
+# Las contraseñas se pasan por nombre ($VARIABLE) para que no queden escritas
+# en log.html, que se guarda como evidencia.
+Iniciar Sesion Senior
+    Abrir Login    ${SENIOR_USER}
+    Fill Secret    css=input[name="contrasena"]    $SENIOR_PASS
+    Entrar
+
+Iniciar Sesion Junior
+    Abrir Login    ${JUNIOR_USER}
+    Fill Secret    css=input[name="contrasena"]    $JUNIOR_PASS
+    Entrar
+
+Iniciar Sesion Estudiante
+    [Arguments]    ${correo}
+    Abrir Login    ${correo}
+    Fill Secret    css=input[name="contrasena"]    $CLAVE_ESTUDIANTE
+    Entrar
 
 Cerrar Sesion
     Click    css=#logout-button
@@ -118,7 +137,7 @@ Escenario 4 - Prefijo E con certificacion y revision del Junior
     ${texto}=    Enviar Registro Y Esperar    mensaje-exito
     Should Contain    ${texto}    pendiente de verificación
     Captura    04a-e-con-certificacion-pendiente
-    Iniciar Sesion    ${JUNIOR_USER}    ${JUNIOR_PASS}
+    Iniciar Sesion Junior
     Ir A    \#certificaciones    css=#certificaciones-lista
     ${tarjeta}=    Set Variable    css=[data-certificado]:has-text("${cedula}")
     Wait For Elements State    ${tarjeta}    visible    timeout=20s
@@ -127,7 +146,7 @@ Escenario 4 - Prefijo E con certificacion y revision del Junior
     Wait For Elements State    css=#certificaciones-mensaje .mensaje-exito    visible    timeout=20s
     Captura    04c-junior-aprueba-certificacion
     Cerrar Sesion
-    Iniciar Sesion    ${correo}    ${CLAVE_ESTUDIANTE}
+    Iniciar Sesion Estudiante    ${correo}
     Wait For Elements State    css=.certificado-estudiante:has-text("Aprobada")    visible    timeout=20s
     Captura    04d-estudiante-ve-certificacion-aprobada
     Cerrar Sesion
@@ -135,7 +154,7 @@ Escenario 4 - Prefijo E con certificacion y revision del Junior
 Escenario 5 - Reasignacion por vacaciones
     [Documentation]    El Senior asigna una solicitud a un Junior; al empezar sus vacaciones pasa a otro Junior.
     ${nombre}=    Set Variable    QA Vacaciones ${SUFIJO}
-    Iniciar Sesion    ${SENIOR_USER}    ${SENIOR_PASS}
+    Iniciar Sesion Senior
     Ir A    \#administradores    css=#admin-create-form
     Wait For Elements State    css=#admin-office option >> nth=1    attached    timeout=20s
     Fill Text    css=#admin-full-name    ${nombre}
