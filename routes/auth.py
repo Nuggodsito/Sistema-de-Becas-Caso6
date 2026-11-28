@@ -11,7 +11,8 @@ from models import Administrador, CentroAtencion, CuentaEstudiante, Documento, E
 from routes.documento import store_upload, validate_upload
 from storage import delete_file
 from review_workflow import admin_availability, process_due_absences
-from audit_log import register_admin_login
+from audit_log import register_admin_login, register_login_lockout
+from bloqueo_login import clave_cuenta, limpiar, mensaje_bloqueo, minutos_restantes, registrar_fallo
 from identificacion import MENSAJE_CEDULA, cedula_canonica, cedula_valida, prefijo_cedula
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
@@ -55,9 +56,22 @@ def login():
         admin = db.session.query(Administrador).filter(
             func.lower(Administrador.correo) == identifier.lower()
         ).first()
+    account = db.session.query(CuentaEstudiante).filter_by(correo=identifier.lower()).first()
+    if not account and valid_student_identifier(identifier):
+        account = db.session.query(CuentaEstudiante).join(Estudiante).filter(
+            student_identifier_column() == student_identifier_key(identifier)
+        ).first()
+
+    # HU-48: una cuenta bloqueada no se revisa hasta que venza el bloqueo.
+    lock_key = clave_cuenta(admin, account, identifier)
+    blocked_minutes = minutos_restantes(lock_key)
+    if blocked_minutes:
+        return error(mensaje_bloqueo(blocked_minutes), 429)
+
     if admin and check_password_hash(admin.contrasena_hash, password):
         if not admin.activo:
             return error("Cuenta administrativa inactiva. Contacta a un administrador Senior.", 403)
+        limpiar(lock_key)
         register_admin_login(admin)
         process_due_absences()
         availability = admin_availability(admin)
@@ -71,18 +85,24 @@ def login():
                                              "centro_atencion": admin.centro_atencion.nombre if admin.centro_atencion else None,
                                              "provincia": admin.centro_atencion.provincia if admin.centro_atencion else None,
                                              **availability}), 200
-    account = db.session.query(CuentaEstudiante).filter_by(correo=identifier.lower()).first()
-    if not account and valid_student_identifier(identifier):
-        account = db.session.query(CuentaEstudiante).join(Estudiante).filter(
-            student_identifier_column() == student_identifier_key(identifier)
-        ).first()
     if account and check_password_hash(account.contrasena_hash, password):
+        limpiar(lock_key)
+        db.session.commit()
         student = account.estudiante
         return jsonify(token=issue_token(account, "student"), token_type="Bearer",
                        expires_in=current_app.config["TOKEN_TTL_SECONDS"], rol="student",
                        usuario={"id": student.id, "nombre": student.nombre,
                                 "apellido": student.apellido, "correo": account.correo}), 200
-    return error("Credenciales inválidas.", 401)
+
+    locked_now, attempts_left = registrar_fallo(lock_key)
+    if locked_now:
+        register_login_lockout(lock_key, admin, account, identifier)
+        db.session.commit()
+        return error(mensaje_bloqueo(current_app.config.get("LOGIN_BLOQUEO_MINUTOS", 15)), 429)
+    db.session.commit()
+    plural = "intento" if attempts_left == 1 else "intentos"
+    return error(f"Credenciales inválidas. Te quedan {attempts_left} {plural} antes de un bloqueo de "
+                 f"{current_app.config.get('LOGIN_BLOQUEO_MINUTOS', 15)} minutos.", 401)
 
 
 @bp.post("/registro-estudiante")

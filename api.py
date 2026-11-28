@@ -192,4 +192,4 @@ def mask_account_number(value):
 def document_json(d):
     return {"id": d.id, "estudiante_id": d.estudiante_id, "tipo_documento_id": d.tipo_documento_id,
             "tipo_documento": d.tipo_documento.nombre, "ruta_archivo": d.ruta_archivo,
-            "fecha_carga": iso(d.fecha_carga), "estado": d.estado}
+            "fecha_carga": iso(d.fecha_carga), "estado": d.estado, "observacion": d.observacion}

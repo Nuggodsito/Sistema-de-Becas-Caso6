@@ -244,3 +244,30 @@ def crear_administrador():
             "centro_atencion": center.nombre,
         },
     }), 201
+
+
+@bp.get("/administradores/respaldo")
+@require_admin_role("senior")
+def descargar_respaldo():
+    """HU-49: el Senior descarga un respaldo con fecha de toda la base (.sql)."""
+    from flask import Response, request
+
+    from models import RegistroAuditoria
+    from respaldo import generar_respaldo
+
+    nombre, contenido, filas = generar_respaldo()
+    admin = db.session.get(Administrador, g.auth_claims["admin_id"])
+    db.session.add(RegistroAuditoria(
+        administrador_id=admin.id, administrador_usuario=admin.usuario,
+        administrador_nombre=admin.nombre_completo, administrador_rol=admin.rol,
+        centro_atencion_id=admin.centro_atencion_id or 0, accion="exportacion",
+        modulo="Respaldo", registro_tipo="Respaldo de base de datos", registro_id=nombre[:100],
+        valores_nuevos={"tablas": len(filas), "filas": sum(filas.values())},
+        direccion_ip=request.remote_addr, navegador=request.user_agent.string[:500],
+        ruta=request.path[:300], metodo_http=request.method[:10],
+    ))
+    db.session.commit()
+    return Response(contenido, mimetype="application/sql", headers={
+        "Content-Disposition": f'attachment; filename="{nombre}"',
+        "Cache-Control": "no-store",
+    })

@@ -47,5 +47,9 @@ class Config:
     # Archivo más el sobre multipart/form-data.
     MAX_CONTENT_LENGTH = MAX_UPLOAD_MB * 1024 * 1024 + 512 * 1024
 
+    # HU-48: bloqueo del inicio de sesión tras intentos fallidos seguidos.
+    LOGIN_MAX_INTENTOS = int(os.getenv("LOGIN_MAX_INTENTOS", "5"))
+    LOGIN_BLOQUEO_MINUTOS = int(os.getenv("LOGIN_BLOQUEO_MINUTOS", "15"))
+
     # Uno o varios orígenes separados por comas.
     FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:8000")

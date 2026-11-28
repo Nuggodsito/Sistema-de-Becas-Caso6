@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from mimetypes import guess_type
 from pathlib import PurePosixPath
 from uuid import uuid4
@@ -5,9 +6,11 @@ from uuid import uuid4
 from flask import Blueprint, current_app, g, jsonify, request
 from werkzeug.utils import secure_filename
 
-from api import admin_can_access_student, document_json, error, require_auth, require_admin_role
+from sqlalchemy import func
+
+from api import admin_can_access_student, document_json, error, require_admin_role, require_auth, require_student
 from extensions import db
-from models import Documento, Estudiante, TipoDocumento
+from models import Administrador, Documento, Estudiante, TipoDocumento
 from storage import delete_file, is_valid_name, save_upload, send_stored_file
 
 bp = Blueprint("documentos", __name__)
@@ -192,3 +195,128 @@ def archivo(document_id):
     if response is None:
         return error("El archivo no existe en el almacenamiento.", 404)
     return response
+
+
+# ---------------------------------------------------------------------------
+# HU-45: verificación de la certificación migratoria (estudiantes con prefijo E)
+# ---------------------------------------------------------------------------
+CERTIFICADO_MIGRATORIO = "Certificación migratoria"
+ESTADOS_CERTIFICADO = {"pendiente", "verificado", "rechazado"}
+
+
+def _tipo_certificado():
+    return (db.session.query(TipoDocumento)
+            .filter(func.lower(TipoDocumento.nombre) == CERTIFICADO_MIGRATORIO.lower()).first())
+
+
+def certificado_json(doc):
+    student = doc.estudiante
+    reviewer = db.session.get(Administrador, doc.revisado_por_id) if doc.revisado_por_id else None
+    return {
+        "id": doc.id,
+        "estado": doc.estado,
+        "observacion": doc.observacion,
+        "fecha_carga": doc.fecha_carga.isoformat() if doc.fecha_carga else None,
+        "fecha_revision": doc.fecha_revision.isoformat() if doc.fecha_revision else None,
+        "revisado_por": ({"id": reviewer.id, "usuario": reviewer.usuario,
+                          "nombre_completo": reviewer.nombre_completo} if reviewer else None),
+        "estudiante": {
+            "id": student.id, "nombre": student.nombre, "apellido": student.apellido,
+            "cedula": student.cedula, "correo": student.correo,
+            "anios_residencia": student.anios_residencia,
+            "centro_atencion": student.centro_atencion.nombre if student.centro_atencion else None,
+        },
+    }
+
+
+@bp.get("/certificaciones-migratorias")
+@require_auth
+def listar_certificados():
+    tipo = _tipo_certificado()
+    if not tipo:
+        return jsonify([])
+    estado = request.args.get("estado", "pendiente")
+    query = db.session.query(Documento).filter_by(tipo_documento_id=tipo.id)
+    if estado != "todas":
+        if estado not in ESTADOS_CERTIFICADO:
+            return error("estado debe ser pendiente, verificado, rechazado o todas.", 400)
+        query = query.filter_by(estado=estado)
+    rows = query.order_by(Documento.fecha_carga.asc(), Documento.id.asc()).all()
+    return jsonify([certificado_json(row) for row in rows])
+
+
+@bp.patch("/certificaciones-migratorias/<int:document_id>")
+@require_admin_role("junior")
+def revisar_certificacion(document_id):
+    tipo = _tipo_certificado()
+    doc = db.session.get(Documento, document_id)
+    if not doc or not tipo or doc.tipo_documento_id != tipo.id:
+        return error("Certificación migratoria no encontrada.", 404)
+    if doc.estado != "pendiente":
+        return error("Esta certificación ya fue revisada.", 409)
+    data = request.get_json(silent=True)
+    decision = data.get("decision") if isinstance(data, dict) else None
+    motivo = data.get("motivo") if isinstance(data, dict) else None
+    motivo = motivo.strip() if isinstance(motivo, str) else ""
+    if decision not in {"aprobar", "rechazar"}:
+        return error("Indique la decisión: aprobar o rechazar.", 400)
+    if decision == "rechazar" and len(motivo) < 5:
+        return error("Para rechazar, escriba el motivo (al menos 5 caracteres). El estudiante lo verá en su portal.", 400)
+    if len(motivo) > 500:
+        return error("El motivo admite hasta 500 caracteres.", 400)
+    doc.estado = "verificado" if decision == "aprobar" else "rechazado"
+    doc.observacion = motivo or None
+    doc.revisado_por_id = g.auth_claims["admin_id"]
+    doc.fecha_revision = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.session.commit()
+    return jsonify({
+        "mensaje": ("Certificación aprobada." if decision == "aprobar"
+                    else "Certificación rechazada. El estudiante verá el motivo en su portal."),
+        "certificacion": certificado_json(doc),
+    })
+
+
+@bp.get("/estudiante/certificacion-migratoria")
+@require_student
+def mi_certificacion():
+    student = db.session.get(Estudiante, g.auth_claims["student_id"])
+    tipo = _tipo_certificado()
+    latest = None
+    if tipo and student:
+        latest = (db.session.query(Documento)
+                  .filter_by(estudiante_id=student.id, tipo_documento_id=tipo.id)
+                  .order_by(Documento.fecha_carga.desc(), Documento.id.desc()).first())
+    return jsonify({
+        "requerida": bool(student and (student.es_extranjero or latest)),
+        "certificacion": certificado_json(latest) if latest else None,
+    })
+
+
+@bp.post("/estudiante/certificacion-migratoria")
+@require_student
+def subir_mi_certificacion():
+    student = db.session.get(Estudiante, g.auth_claims["student_id"])
+    tipo = _tipo_certificado()
+    if not student or not tipo:
+        return error("No está configurado el tipo de documento Certificación migratoria.", 400)
+    estados = {row[0] for row in db.session.query(Documento.estado)
+               .filter_by(estudiante_id=student.id, tipo_documento_id=tipo.id).all()}
+    if "verificado" in estados:
+        return error("Tu certificación migratoria ya está verificada.", 409)
+    if "pendiente" in estados:
+        return error("Ya tienes una certificación pendiente de revisión.", 409)
+    upload = request.files.get("archivo")
+    extension, upload_error = validate_upload(upload)
+    if upload_error:
+        return upload_error
+    stored_name = store_upload(upload, extension)
+    doc = Documento(estudiante_id=student.id, tipo_documento_id=tipo.id, ruta_archivo=stored_name)
+    db.session.add(doc)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        delete_file(stored_name)
+        raise
+    return jsonify({"mensaje": "Certificación enviada. Un administrador Junior la revisará.",
+                    "certificacion": certificado_json(doc)}), 201

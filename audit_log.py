@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from flask import g, has_request_context, request
+from flask import current_app, g, has_request_context, request
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
@@ -80,6 +80,8 @@ def _action_for(instance, before, after):
     endpoint = request.endpoint or ""
     if endpoint == "auth.login":
         return "inicio_sesion"
+    if isinstance(instance, Documento) and endpoint == "documentos.revisar_certificacion":
+        return "aprobacion" if after.get("estado") == "verificado" else "rechazo"
     if isinstance(instance, SolicitudBeca):
         if after.get("estado") == "aprobada" and before.get("estado") != "aprobada":
             return "aprobacion"
@@ -210,3 +212,40 @@ def register_audit_listeners():
                 session.add(entry)
 
     register_audit_listeners._registered = True
+
+
+def register_login_lockout(clave, admin=None, student_account=None, identifier=""):
+    """Deja en la auditoría que una cuenta quedó bloqueada (HU-48).
+
+    La tabla de auditoría está pensada para administradores; para estudiantes y
+    cuentas inexistentes se guarda el identificador usado y el rol
+    "estudiante" o "desconocido" (centro 0 si no hay centro).
+    """
+    if not has_request_context():
+        return
+    student = student_account.estudiante if student_account is not None else None
+    if admin is not None:
+        usuario, nombre, rol, centro = admin.usuario, admin.nombre_completo, admin.rol, admin.centro_atencion_id
+    elif student is not None:
+        usuario, nombre, rol, centro = (student_account.correo, f"{student.nombre} {student.apellido}",
+                                        "estudiante", student.centro_atencion_id)
+    else:
+        usuario, nombre, rol, centro = identifier.strip(), None, "desconocido", None
+    db.session.add(RegistroAuditoria(
+        administrador_id=admin.id if admin is not None else None,
+        administrador_usuario=(usuario or "(vacío)")[:50],
+        administrador_nombre=nombre[:150] if nombre else None,
+        administrador_rol=rol,
+        centro_atencion_id=centro or 0,
+        accion="bloqueo_sesion",
+        modulo="Autenticacion",
+        registro_tipo="IntentoLogin",
+        registro_id=clave[:100],
+        beneficiario_id=student.id if student is not None else None,
+        beneficiario=f"{student.nombre} {student.apellido} · {student.cedula}" if student is not None else None,
+        valores_nuevos={"bloqueado_minutos": current_app.config.get("LOGIN_BLOQUEO_MINUTOS", 15)},
+        direccion_ip=request.remote_addr,
+        navegador=request.user_agent.string[:500],
+        ruta=request.path[:300],
+        metodo_http=request.method[:10],
+    ))

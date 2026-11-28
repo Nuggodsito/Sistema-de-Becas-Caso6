@@ -13,3 +13,4 @@ scripts/
 supabase/
 .env*
 .vercel/
+respaldos/

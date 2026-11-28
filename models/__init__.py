@@ -13,5 +13,6 @@ from .ausencia_administrador import AusenciaAdministrador, HistorialAsignacionSo
 from .cuenta_bancaria_estudiante import CuentaBancariaEstudiante
 from .historial_pago import HistorialPago
 from .auditoria import RegistroAuditoria
+from .intento_login import IntentoLogin
 
-__all__ = ["Universidad", "CentroAtencion", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca", "AusenciaAdministrador", "HistorialAsignacionSolicitud", "CuentaBancariaEstudiante", "HistorialPago", "RegistroAuditoria"]
+__all__ = ["Universidad", "CentroAtencion", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca", "AusenciaAdministrador", "HistorialAsignacionSolicitud", "CuentaBancariaEstudiante", "HistorialPago", "RegistroAuditoria", "IntentoLogin"]

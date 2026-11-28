@@ -15,7 +15,7 @@ bp = Blueprint("auditoria", __name__)
 MAX_EXPORT_RECORDS = 500
 AUDIT_ACTIONS = {
     "creacion", "edicion", "eliminacion", "aprobacion", "rechazo",
-    "inicio_sesion", "exportacion",
+    "inicio_sesion", "exportacion", "bloqueo_sesion",
 }
 SENSITIVE_FIELDS = {
     "contrasena", "contrasena_hash", "password", "password_hash",
