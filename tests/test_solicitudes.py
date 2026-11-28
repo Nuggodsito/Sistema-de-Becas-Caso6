@@ -295,6 +295,8 @@ class SolicitudRoutesTest(unittest.TestCase):
         )
         self.assertEqual(sent.status_code, 200, sent.json)
         self.assertEqual(sent.json["estado"], "en_revision")
+        # Sprint 10: una solicitud nueva no se asigna sola; la asigna un Senior.
+        self.assertIsNone(db.session.get(SolicitudBeca, application_id).junior_asignado_id)
 
     def test_senior_approval_creates_active_scholarship_for_payments(self):
         student_id, _ = self.create_student("approved-scholarship")
@@ -481,7 +483,7 @@ class SolicitudRoutesTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_junior_dashboard_is_center_scoped_and_shows_only_own_active_work(self):
+    def test_junior_dashboard_shows_own_active_work_from_any_center(self):
         junior_headers = self.create_admin_headers(suffix="dashboard-junior")
         junior = db.session.query(Administrador).filter_by(usuario="dashboard-junior").one()
         self.create_admin_headers(suffix="dashboard-other")
@@ -586,14 +588,15 @@ class SolicitudRoutesTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(response.json["conteos"], {
-            "pendientes_revision": 1,
+            # Sprint 10: el centro ya no limita; cuenta también la del otro centro.
+            "pendientes_revision": 2,
             "devueltas_estudiante": 1,
             "enviadas_senior": 1,
             "reasignadas_vacaciones": 1,
         })
         self.assertEqual(
             [row["id"] for row in response.json["solicitudes"]],
-            [cases[0].id, cases[1].id, cases[2].id],
+            [cases[0].id, cases[1].id, cases[2].id, cases[5].id],
         )
         self.assertEqual(
             [row["registro_id"] for row in response.json["actividad"]],

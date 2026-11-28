@@ -7,18 +7,19 @@ from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
-from api import admin_can_access_student, current_admin_scope, body, error, require_admin_role, require_auth, require_student, student_json
+from api import body, error, require_admin_role, require_auth, require_student, student_json
 from bank_accounts import sync_legacy_account
 from extensions import db
 from models import (
-    Administrador, Beca, CentroAtencion, Documento, Estudiante,
+    Administrador, Beca, Documento, Estudiante,
     HistorialAsignacionSolicitud, RegistroAuditoria, SolicitudBeca,
     TipoBeca, TipoDocumento,
 )
 from routes.documento import store_upload, validate_upload
 from storage import delete_file, is_valid_name
 from routes.estudiantes import validate_student_payload
-from review_workflow import admin_availability, bogota_now, eligible_reviewers, record_assignment
+from review_workflow import (admin_availability, bogota_now, eligible_reviewers,
+                             keep_or_release_junior, record_assignment)
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
 
 bp = Blueprint("solicitudes", __name__)
@@ -442,8 +443,9 @@ def enviar_solicitud(application_id):
     snapshot["programa_campos"] = program_fields
     row.datos = snapshot
     row.estado = "en_revision"
-    from review_workflow import assign_application
-    assign_application(row, "junior", reason="Solicitud enviada para revisión")
+    # Una solicitud nueva queda sin Junior: la ven todos los Seniors y uno la asigna.
+    # Si vuelve tras correcciones, sigue con el mismo Junior (salvo que esté de vacaciones).
+    keep_or_release_junior(row)
     for field, value in values.items():
         setattr(student, field, value)
     try:
@@ -527,20 +529,10 @@ def eliminar_documento_solicitud(application_id, document_id):
 @bp.get("/solicitudes")
 @require_auth
 def listar_solicitudes():
-    scope = current_admin_scope()
-    if not scope:
-        return error("Tu cuenta administrativa no tiene un centro de atención asignado.", 403)
-    center_id, province, extent = scope
+    # Los Seniors ven todas las solicitudes; un Junior ve las que están en
+    # revisión solo si se las asignaron a él.
     query = db.session.query(SolicitudBeca).join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
-    if extent == "provincia":
-        query = query.join(CentroAtencion, Estudiante.centro_atencion_id == CentroAtencion.id)
-        query = query.filter(CentroAtencion.provincia == province)
-    else:
-        query = query.filter(Estudiante.centro_atencion_id == center_id)
-    if g.auth_claims.get("admin_role") == "senior":
-        query = query.filter(or_(SolicitudBeca.estado != "pendiente_aprobacion",
-                                 SolicitudBeca.senior_asignado_id == g.auth_claims["admin_id"]))
-    else:
+    if g.auth_claims.get("admin_role") != "senior":
         query = query.filter(or_(SolicitudBeca.estado != "en_revision",
                                  SolicitudBeca.junior_asignado_id == g.auth_claims["admin_id"]))
     rows = query.order_by(SolicitudBeca.fecha_solicitud.desc(), SolicitudBeca.id.desc()).all()
@@ -551,15 +543,13 @@ def listar_solicitudes():
 @require_admin_role("junior")
 def resumen_junior():
     admin = db.session.get(Administrador, g.auth_claims["admin_id"])
-    if not admin or not admin.centro_atencion_id:
-        return error("Tu cuenta Junior no tiene un centro de atención asignado.", 403)
+    if not admin:
+        return error("La cuenta administrativa ya no está disponible.", 401)
 
     assigned = (
         db.session.query(SolicitudBeca)
-        .join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
         .filter(
             SolicitudBeca.junior_asignado_id == admin.id,
-            Estudiante.centro_atencion_id == admin.centro_atencion_id,
             SolicitudBeca.estado.in_(
                 {"en_revision", "requiere_cambios", "pendiente_aprobacion"},
             ),
@@ -579,10 +569,8 @@ def resumen_junior():
             HistorialAsignacionSolicitud,
             HistorialAsignacionSolicitud.solicitud_id == SolicitudBeca.id,
         )
-        .join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
         .filter(
             SolicitudBeca.junior_asignado_id == admin.id,
-            Estudiante.centro_atencion_id == admin.centro_atencion_id,
             SolicitudBeca.estado.in_(
                 {"en_revision", "requiere_cambios", "pendiente_aprobacion"},
             ),
@@ -625,34 +613,24 @@ def resumen_junior():
 @bp.get("/solicitudes/en-revision")
 @require_admin_role("senior")
 def listar_trabajo_junior():
-    """Lista el trabajo abierto de Juniors dentro del alcance del Senior."""
-    scope = current_admin_scope()
-    if not scope:
-        return error("Tu cuenta administrativa no tiene un centro de atención asignado.", 403)
-    center_id, province, extent = scope
-    query = (db.session.query(SolicitudBeca)
-             .join(Estudiante, SolicitudBeca.estudiante_id == Estudiante.id)
-             .filter(SolicitudBeca.estado == "en_revision"))
-    if extent == "provincia":
-        query = (query.join(CentroAtencion, Estudiante.centro_atencion_id == CentroAtencion.id)
-                 .filter(CentroAtencion.provincia == province))
-    else:
-        query = query.filter(Estudiante.centro_atencion_id == center_id)
-
-    rows = query.order_by(SolicitudBeca.fecha_solicitud.asc(), SolicitudBeca.id.asc()).all()
+    """Lista las solicitudes en revisión (asignadas o no) para que el Senior
+    las asigne o reasigne a cualquier Junior que no esté de vacaciones."""
+    rows = (db.session.query(SolicitudBeca)
+            .filter(SolicitudBeca.estado == "en_revision")
+            # Primero las que nadie revisa todavía.
+            .order_by(SolicitudBeca.junior_asignado_id.isnot(None),
+                      SolicitudBeca.fecha_solicitud.asc(), SolicitudBeca.id.asc())
+            .all())
     workloads = dict(
         db.session.query(SolicitudBeca.junior_asignado_id, func.count(SolicitudBeca.id))
         .filter(SolicitudBeca.estado == "en_revision")
         .group_by(SolicitudBeca.junior_asignado_id).all()
     )
 
-    eligible_by_center = {}
+    available = eligible_reviewers(None, "junior")
     result = []
     for row in rows:
-        center_id = row.estudiante.centro_atencion_id
-        if center_id not in eligible_by_center:
-            eligible_by_center[center_id] = eligible_reviewers(row.estudiante, "junior")
-        reviewers = [reviewer for reviewer in eligible_by_center[center_id]
+        reviewers = [reviewer for reviewer in available
                      if reviewer.id != row.junior_asignado_id]
         reviewers.sort(key=lambda reviewer: (workloads.get(reviewer.id, 0), reviewer.id))
         item = solicitud_json(row, include_student=True)
@@ -674,9 +652,7 @@ def reasignar_junior(application_id):
     if not row:
         return error("Solicitud no encontrada.", 404)
     if row.estado != "en_revision":
-        return error("Solo se puede reasignar una solicitud que esté en revisión por un Junior.", 409)
-    if not admin_can_access_student(row.estudiante):
-        return error("No tienes acceso a solicitudes de otro centro o provincia.", 403)
+        return error("Solo se puede asignar una solicitud que esté en revisión.", 409)
 
     data = body()
     new_reviewer_id = data.get("junior_id") if data else None
@@ -695,14 +671,16 @@ def reasignar_junior(application_id):
     excluded = {row.junior_asignado_id} if row.junior_asignado_id is not None else set()
     eligible = eligible_reviewers(row.estudiante, "junior", exclude_ids=excluded)
     if not reviewer or all(candidate.id != reviewer.id for candidate in eligible):
-        return error("El Junior seleccionado no está disponible, está de vacaciones o no atiende esta solicitud.", 409)
+        return error("El Junior seleccionado no existe o está de vacaciones.", 409)
 
+    first_assignment = row.junior_asignado_id is None
     record_assignment(
         row,
         "junior",
         reviewer.id,
         actor_id=g.auth_claims["admin_id"],
         reason=(reason.strip() if isinstance(reason, str) and reason.strip()
+                else "Asignación por un administrador Senior" if first_assignment
                 else "Reasignación manual por un administrador Senior"),
     )
     try:
@@ -712,7 +690,8 @@ def reasignar_junior(application_id):
         return error("No se pudo reasignar la solicitud por un conflicto con los datos.", 409)
 
     return jsonify({
-        "mensaje": "Solicitud reasignada correctamente.",
+        "mensaje": ("Solicitud asignada a " if first_assignment else "Solicitud reasignada a ")
+                   + (reviewer.nombre_completo or reviewer.usuario) + ".",
         "solicitud": solicitud_json(row, include_student=True),
     })
 
@@ -724,8 +703,6 @@ def actualizar_solicitud(application_id):
            .with_for_update().one_or_none())
     if not row:
         return error("Solicitud no encontrada.", 404)
-    if not admin_can_access_student(row.estudiante):
-        return error("No tienes acceso a solicitudes de otro centro o provincia.", 403)
     payload = body()
     if not payload or not isinstance(payload.get("estado"), str) or payload["estado"] not in ALLOWED_STATES:
         return error("Indique un estado válido.", 400)
@@ -739,8 +716,9 @@ def actualizar_solicitud(application_id):
     elif role == "senior":
         if row.estado != "pendiente_aprobacion" or requested_state not in {"aprobada", "rechazada"}:
             return error("Un administrador Senior solo puede aprobar o rechazar solicitudes que el Junior haya remitido.", 403)
-        if row.senior_asignado_id != g.auth_claims.get("admin_id"):
-            return error("Esta solicitud está asignada a otro administrador Senior.", 403)
+        # Cualquier Senior puede decidir; queda registrado quién lo hizo.
+        record_assignment(row, "senior", g.auth_claims["admin_id"], g.auth_claims["admin_id"],
+                          "Decisión del administrador Senior")
     else:
         return error("El rol administrativo no es válido.", 403)
     if role == "junior" and requested_state == "pendiente_aprobacion":
@@ -761,11 +739,6 @@ def actualizar_solicitud(application_id):
         unverified = sorted(name for name in required_names if name.casefold() not in verified_names)
         if unverified:
             return error("Antes de remitir, marca como verificados estos documentos: " + ", ".join(unverified) + ".", 409)
-        from review_workflow import assign_application
-        senior = assign_application(row, "senior", g.auth_claims.get("admin_id"),
-                                    "Solicitud remitida por el Junior")
-        if not senior:
-            return error("no hay ningun administrador senior para esta region", 409)
     observation = payload.get("observaciones_admin")
     if observation is not None and (not isinstance(observation, str) or len(observation) > 2000):
         return error("Las observaciones deben ser texto de hasta 2000 caracteres.", 400)

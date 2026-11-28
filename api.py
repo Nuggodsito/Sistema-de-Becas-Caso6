@@ -110,21 +110,16 @@ def current_admin_scope():
 
 
 def admin_can_access_student(student):
-    scope = current_admin_scope()
-    if not scope or not student or not student.centro_atencion:
-        return False
-    center_id, province, extent = scope
-    if extent == "provincia":
-        return student.centro_atencion.provincia == province
-    return student.centro_atencion_id == center_id
+    """Cualquier administrador atiende a cualquier estudiante.
+
+    Desde el Sprint 10 la revisión no depende del centro ni de la provincia:
+    el centro de atención del estudiante es solo informativo.
+    """
+    return student is not None
 
 
 def admin_can_assign_center(center):
-    scope = current_admin_scope()
-    if not scope or not center or not center.activo:
-        return False
-    center_id, province, extent = scope
-    return center.provincia == province if extent == "provincia" else center.id == center_id
+    return center is not None and center.activo
 
 
 def iso(value):

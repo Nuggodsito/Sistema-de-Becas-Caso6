@@ -1,13 +1,12 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import func
 
 from extensions import db
 from models import (
     Administrador,
     AusenciaAdministrador,
-    CentroAtencion,
     HistorialAsignacionSolicitud,
     SolicitudBeca,
 )
@@ -54,21 +53,17 @@ def admin_availability(admin):
 
 
 def eligible_reviewers(student, role, on_date=None, exclude_ids=None):
+    """Revisores que pueden recibir trabajo: todos los del rol menos los que
+    están de vacaciones ese día.
+
+    No depende del centro del estudiante (``student`` se conserva por
+    compatibilidad) ni de que la cuenta tenga una sesión abierta.
+    """
+    del student
     on_date = on_date or bogota_now().date()
     exclude_ids = set(exclude_ids or ())
-    center = student.centro_atencion
-    if not center:
-        return []
-
     candidates = (db.session.query(Administrador)
-                  .join(CentroAtencion, Administrador.centro_atencion_id == CentroAtencion.id)
-                  .filter(Administrador.rol == role,
-                          Administrador.activo.is_(True),
-                          CentroAtencion.activo.is_(True))
-                  .filter(or_(and_(Administrador.alcance == "centro",
-                                   Administrador.centro_atencion_id == center.id),
-                              and_(Administrador.alcance == "provincia",
-                                   CentroAtencion.provincia == center.provincia)))
+                  .filter(Administrador.rol == role)
                   .order_by(Administrador.id.asc()).all())
     if not candidates:
         return []
@@ -120,29 +115,29 @@ def record_assignment(application, role, new_admin_id, actor_id=None, reason=Non
     return True
 
 
-def assign_application(application, role, actor_id=None, reason="Asignación automática"):
-    reviewer = least_loaded_reviewer(
-        application.estudiante, role, exclude_application_id=application.id
-    )
-    record_assignment(application, role, reviewer.id if reviewer else None, actor_id, reason)
-    return reviewer
+def keep_or_release_junior(application, reason="Solicitud reenviada para revisión"):
+    """Al (re)enviar una solicitud: conserva al Junior que ya la revisaba si
+    sigue disponible; si no, la deja sin asignar para que un Senior la asigne."""
+    junior_id = application.junior_asignado_id
+    if junior_id is not None and is_on_vacation(junior_id):
+        record_assignment(application, "junior", None, None, reason)
 
 
 def reassign_open_work(admin_id, actor_id=None, reason="Reasignación por inactividad"):
+    """Pasa las solicitudes en revisión de un Junior al Junior disponible con
+    menos carga. Si no hay ninguno, quedan sin asignar para que un Senior las
+    asigne. (Las solicitudes pendientes de aprobación las ven todos los Seniors.)"""
     rows = (db.session.query(SolicitudBeca)
-            .filter(or_(and_(SolicitudBeca.estado == "en_revision",
-                             SolicitudBeca.junior_asignado_id == admin_id),
-                        and_(SolicitudBeca.estado == "pendiente_aprobacion",
-                             SolicitudBeca.senior_asignado_id == admin_id)))
+            .filter(SolicitudBeca.estado == "en_revision",
+                    SolicitudBeca.junior_asignado_id == admin_id)
             .order_by(SolicitudBeca.fecha_solicitud, SolicitudBeca.id)
             .with_for_update().all())
     for application in rows:
-        role = "junior" if application.estado == "en_revision" else "senior"
         replacement = least_loaded_reviewer(
-            application.estudiante, role, exclude_ids={admin_id},
+            application.estudiante, "junior", exclude_ids={admin_id},
             exclude_application_id=application.id,
         )
-        record_assignment(application, role, replacement.id if replacement else None,
+        record_assignment(application, "junior", replacement.id if replacement else None,
                           actor_id, reason)
     return len(rows)
 
