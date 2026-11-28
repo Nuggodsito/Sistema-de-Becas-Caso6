@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
+import { MENSAJE_CEDULA, cedulaValida } from "./identificacion.js";
 
 const MAX_FILE_SIZE = MAX_UPLOAD_BYTES;
 const UNIVERSITY_LEVELS = new Set(["licenciatura", "maestria", "doctorado"]);
@@ -430,14 +431,9 @@ function setRequired(selector, required) {
     if (element) element.required = required;
 }
 
+// Misma regla que el registro y el servidor (identificacion.js / identificacion.py).
 function esCedulaPanamena(value) {
-    const text = value.trim();
-    if (!/^\d+(?:-\d+){0,2}$/.test(text)) return false;
-    if (text.includes("-")) {
-        const parts = text.split("-");
-        if (parts.length !== 3 || parts[0].length > 2 || parts[1].length > 4 || parts[2].length > 6) return false;
-    }
-    return text.replaceAll("-", "").length === 8;
+    return cedulaValida(value);
 }
 
 function enlazarValidacionesDeIdentidad(form) {
@@ -456,7 +452,7 @@ function enlazarValidacionesDeIdentidad(form) {
         idNumber.setCustomValidity(valid
             ? ""
             : panamanianId
-                ? "La cédula debe tener 8 dígitos. Puede escribirla seguida o con guiones, por ejemplo 8-123-1234."
+                ? MENSAJE_CEDULA
                 : "Ingrese un número de identificación válido (letras, números, punto, guion o barra; máximo 20 caracteres).");
     };
     idType.addEventListener("change", validateId);
@@ -477,7 +473,7 @@ function enlazarValidacionesDeIdentidad(form) {
         const value = representativeId.value.trim();
         representativeId.setCustomValidity((!value && !representativeId.required) || esCedulaPanamena(value)
             ? ""
-            : "La cédula del representante debe tener 8 dígitos; puede usar guiones, por ejemplo 8-123-1234.");
+            : "Cédula del representante no válida. " + MENSAJE_CEDULA.split(". ").slice(1).join(". "));
     };
     representativeId.addEventListener("input", validateRepresentativeId);
     validateRepresentativeId();

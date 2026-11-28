@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from api import admin_can_access_student, admin_can_assign_center, body, error, parse_date, require_auth, student_json
+from identificacion import MENSAJE_CEDULA, cedula_canonica, cedula_valida
 from bank_accounts import sync_legacy_account
 from extensions import db
 from models import CentroAtencion, Estudiante, Universidad
@@ -55,12 +56,7 @@ SOCIOECONOMIC_PROGRAMS = {"socioeconomico", "vulnerabilidad", "corregimiento", "
 
 
 def valid_panama_id(value):
-    if not re.fullmatch(r"\d+(?:-\d+){0,2}", value):
-        return False
-    groups = value.split("-")
-    return (len(value.replace("-", "")) == 8
-            and (len(groups) == 1 or (len(groups) == 3 and len(groups[0]) <= 2
-                                      and len(groups[1]) <= 4 and len(groups[2]) <= 6)))
+    return cedula_valida(value)
 
 
 def valid_person_name(value):
@@ -109,7 +105,8 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
     identification = identification.strip() if isinstance(identification, str) else identification
     if identification_type in PANAMA_ID_TYPES and identification:
         if not valid_panama_id(identification):
-            return None, error("La cédula debe tener 8 dígitos; puede usar guiones, por ejemplo 8-123-1234.", 400)
+            return None, error(MENSAJE_CEDULA, 400)
+        identification = cedula_canonica(identification)
     elif identification_type and identification and (
         len(identification) > 20 or not re.fullmatch(r"[^\W_]+(?:[./-][^\W_]+)*", identification, re.UNICODE)
     ):
@@ -228,7 +225,7 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
             if not valid_person_name(optional_text["representante_nombre"]):
                 return None, error("El nombre del representante solo puede contener letras, espacios, apóstrofes y guiones.", 400)
             if not valid_panama_id(optional_text["representante_cedula"]):
-                return None, error("La cédula del representante debe tener 8 dígitos.", 400)
+                return None, error("Cédula del representante no válida. " + MENSAJE_CEDULA.split(". ", 1)[1], 400)
             if not re.fullmatch(r"(?:\d{8}|\d{4}[- ]\d{4})", optional_text["representante_telefono"]):
                 return None, error("El teléfono del representante debe tener exactamente 8 dígitos.", 400)
 
@@ -242,7 +239,7 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
     duplicate_query = db.session.query(Estudiante.id)
     if cedula:
         duplicate_query = duplicate_query.filter(
-            func.replace(Estudiante.cedula, "-", "") == cedula.replace("-", "")
+            func.upper(func.replace(Estudiante.cedula, " ", "")) == cedula
             if identification_type in PANAMA_ID_TYPES else Estudiante.cedula == cedula
         )
     else:

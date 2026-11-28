@@ -12,49 +12,30 @@ from routes.documento import store_upload, validate_upload
 from storage import delete_file
 from review_workflow import admin_availability, process_due_absences
 from audit_log import register_admin_login
+from identificacion import MENSAJE_CEDULA, cedula_canonica, cedula_valida, prefijo_cedula
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
 
 
+# La regla de cédulas vive en identificacion.py (y su copia en el navegador).
 def normalize_student_identifier(value):
-    return re.sub(r"\s+", "", value).upper()
+    return cedula_canonica(value)
 
 
 def student_identifier_prefix(value):
-    value = normalize_student_identifier(value)
-    prefix = re.match(r"^(PE|N|AV|E)(?:-|(?=\d)|$)", value)
-    if prefix:
-        return prefix.group(1)
-    numeric = re.match(r"^(\d{1,2})-", value)
-    if numeric:
-        return str(int(numeric.group(1)))
-    return str(int(value[0])) if re.fullmatch(r"\d{8}", value) else None
+    return prefijo_cedula(value)
 
 
 def valid_student_identifier(value):
-    if not isinstance(value, str):
-        return False
-    value = normalize_student_identifier(value)
-    if re.fullmatch(r"\d{8}", value):
-        return 1 <= int(value[0]) <= 9
-    numeric = re.fullmatch(r"(\d{1,2})-(\d{1,4})-(\d{1,6})", value)
-    if numeric:
-        prefix = int(numeric.group(1))
-        return 1 <= prefix <= 13 and len(value.replace("-", "")) == 8
-    prefixed = re.fullmatch(r"(PE|N|AV|E)-?(\d+(?:[./-][A-Z0-9]+)*)", value)
-    return bool(
-        prefixed
-        and len(value) <= 20
-        and len(re.sub(r"[./-]", "", prefixed.group(2))) >= 3
-    )
+    return cedula_valida(value)
 
 
 def student_identifier_column():
-    return func.replace(func.replace(func.upper(Estudiante.cedula), "-", ""), " ", "")
+    return func.upper(func.replace(Estudiante.cedula, " ", ""))
 
 
 def student_identifier_key(value):
-    return re.sub(r"[-\s]", "", normalize_student_identifier(value))
+    return cedula_canonica(value)
 
 
 def valid_person_name(value):
@@ -127,7 +108,7 @@ def registrar_cuenta_estudiante():
     if len(password) < 8:
         return error("La contraseña debe tener al menos 8 caracteres.", 400)
     if not valid_student_identifier(cedula):
-        return error("Use una cédula con prefijo 1–13 o un carné con prefijo PE, N, AV o E.", 400)
+        return error(MENSAJE_CEDULA, 400)
     if len(cedula) > 20 or len(data["nombre"].strip()) > 100 or len(data["apellido"].strip()) > 100:
         return error("Revise la longitud de los datos ingresados.", 400)
     if not valid_person_name(data["nombre"].strip()) or not valid_person_name(data["apellido"].strip()):

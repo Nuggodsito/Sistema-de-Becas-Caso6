@@ -1,5 +1,6 @@
 import { api } from "./api.js?v=20261118f";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, loadView, showMessage } from "./ui.js";
+import { MENSAJE_CEDULA, cedulaValida, normalizarCedula, prefijoCedula } from "./identificacion.js";
 
 export function renderActiveAdmin() {
     const admin = api.getUser() || api.getAdmin();
@@ -74,9 +75,7 @@ export async function renderRegistroCuenta(app) {
         data.cedula = normalizeStudentIdentifier(data.cedula);
         const identification = analyzeStudentIdentifier(data.cedula);
         if (!identification.valid) {
-            message.innerHTML = showMessage(
-                "Use una cédula con prefijo 1–13 o un carné con prefijo PE, N, AV o E."
-            );
+            message.innerHTML = showMessage(MENSAJE_CEDULA);
             return;
         }
         if (!/^[\p{L}]+(?:[ '\u2019-][\p{L}]+)*$/u.test(data.nombre.trim())
@@ -138,33 +137,13 @@ function provinceLabels() {
 }
 
 function normalizeStudentIdentifier(value) {
-    return String(value || "").replace(/\s+/g, "").toLocaleUpperCase();
+    return normalizarCedula(value);
 }
 
 function identificationPrefix(value) {
-    const text = normalizeStudentIdentifier(value);
-    const match = text.match(/^(PE|N|AV|E)(?:-|(?=\d)|$)/);
-    if (match) return match[1];
-    const numeric = text.match(/^(\d{1,2})-/);
-    if (numeric) return String(Number(numeric[1]));
-    return /^\d{8}$/.test(text) ? String(Number(text[0])) : null;
+    return prefijoCedula(value);
 }
 
 function analyzeStudentIdentifier(value) {
-    const text = normalizeStudentIdentifier(value);
-    if (/^\d{8}$/.test(text)) {
-        return { valid: true, prefix: String(Number(text[0])) };
-    }
-    const numeric = text.match(/^(\d{1,2})-(\d{1,4})-(\d{1,6})$/);
-    if (numeric
-        && Number(numeric[1]) >= 1
-        && Number(numeric[1]) <= 13
-        && text.replaceAll("-", "").length === 8) {
-        return { valid: true, prefix: String(Number(numeric[1])) };
-    }
-    const prefixed = text.match(/^(PE|N|AV|E)-?(\d+(?:[./-][A-Z0-9]+)*)$/);
-    if (prefixed && text.length <= 20 && prefixed[2].replace(/[./-]/g, "").length >= 3) {
-        return { valid: true, prefix: prefixed[1] };
-    }
-    return { valid: false, prefix: identificationPrefix(text) };
+    return { valid: cedulaValida(value), prefix: prefijoCedula(value) };
 }
