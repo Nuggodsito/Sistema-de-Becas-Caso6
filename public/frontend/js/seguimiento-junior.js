@@ -41,10 +41,12 @@ async function refreshJuniorWork(container, message = "", messageType = "error")
     try {
         const rows = await api.listarTrabajoJunior();
         summary.textContent = rows.length === 1
-            ? "1 solicitud est\u00e1 en revisi\u00f3n Junior."
-            : rows.length + " solicitudes est\u00e1n en revisi\u00f3n Junior.";
+            ? "1 solicitud en revisi\u00f3n"
+            : rows.length + " solicitudes en revisi\u00f3n";
+        const sinAsignar = rows.filter((row) => !row.junior_asignado).length;
+        if (sinAsignar) summary.textContent += " \u00b7 " + sinAsignar + " sin asignar (aparecen primero).";
         if (!rows.length) {
-            list.innerHTML = '<div class="junior-work-empty"><h3>No hay solicitudes pendientes de revisi\u00f3n Junior</h3><p>Las nuevas solicitudes asignadas aparecer\u00e1n aqu\u00ed.</p></div>';
+            list.innerHTML = '<div class="junior-work-empty"><h3>No hay solicitudes en revisi\u00f3n</h3><p>Cuando un estudiante env\u00ede su solicitud, aparecer\u00e1 aqu\u00ed para que la asignes a un Junior.</p></div>';
             return;
         }
         list.innerHTML = '<div class="junior-work-list">' + rows.map(renderTask).join("") + "</div>";
@@ -59,7 +61,7 @@ function renderTask(row) {
     const candidates = row.revisores_disponibles || [];
     const assigned = row.junior_asignado
         ? escapeHtml(row.junior_asignado.nombre_completo || row.junior_asignado.usuario)
-        : "Sin Junior asignado";
+        : "Sin asignar";
     const candidateOptions = candidates.map((reviewer) =>
         '<option value="' + Number(reviewer.id) + '">' +
         escapeHtml(reviewer.nombre_completo || reviewer.usuario) +
@@ -68,7 +70,7 @@ function renderTask(row) {
     const program = escapeHtml(String(row.programa_solicitado || "").replaceAll("_", " "));
     const eligibleMessage = candidates.length
         ? candidates.length + (candidates.length === 1 ? " Junior disponible" : " Juniors disponibles")
-        : "No hay otro Junior activo y disponible para esta solicitud.";
+        : "No hay Juniors disponibles: todos están de vacaciones.";
 
     return '<article class="junior-work-card" data-work-id="' + Number(row.id) + '">' +
         '<div class="junior-work-details">' +
@@ -81,12 +83,12 @@ function renderTask(row) {
             '<p><strong>Junior asignado:</strong> ' + assigned + '</p>' +
         '</div>' +
         '<div class="junior-reassignment">' +
-            '<label>Reasignar a<select data-reviewer-select ' + (candidates.length ? "required" : "disabled") + '>' +
+            '<label>' + (row.junior_asignado ? "Reasignar a" : "Asignar a") + '<select data-reviewer-select ' + (candidates.length ? "required" : "disabled") + '>' +
                 '<option value="" disabled selected>Seleccione un Junior disponible</option>' + candidateOptions +
             '</select></label>' +
             '<label>Motivo (opcional)<input type="text" maxlength="500" data-reassignment-reason placeholder="Ej. redistribuci&#243;n de carga"></label>' +
-            '<p class="junior-work-eligibility">' + escapeHtml(eligibleMessage) + ' &middot; Los Juniors inactivos o de vacaciones no aparecen.</p>' +
-            '<button type="button" class="boton-primario" data-reassign-junior ' + (candidates.length ? "" : "disabled") + '>Confirmar reasignaci&#243;n</button>' +
+            '<p class="junior-work-eligibility">' + escapeHtml(eligibleMessage) + ' &middot; Cualquier Junior que no est&#233; de vacaciones.</p>' +
+            '<button type="button" class="boton-primario" data-reassign-junior ' + (candidates.length ? "" : "disabled") + '>' + (row.junior_asignado ? "Confirmar reasignaci&#243;n" : "Asignar") + '</button>' +
         '</div>' +
     '</article>';
 }

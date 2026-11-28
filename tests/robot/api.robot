@@ -126,3 +126,58 @@ Student bank details are masked and payments are auditable simulations
     ${cancelled_id}=    Get From Dictionary    ${cancelled_payment.json()}    id
     ${cancelled}=    POST On Session    api    /pagos/${cancelled_id}/cancelar    headers=${senior_headers}    expected_status=200
     Should Be Equal    ${cancelled.json()}[estado]    cancelado
+
+# --- Sprint 10 -------------------------------------------------------------
+
+Any Senior assigns an unassigned application to a Junior from any office
+    [Documentation]    La revisión no depende de la sede: Senior, Junior y estudiante están en tres oficinas distintas.
+    ${token}=    Login As    robot-senior-b    ${SENIOR_PASSWORD}
+    ${headers}=    Bearer Headers    ${token}
+    ${work}=    GET On Session    api    /solicitudes/en-revision    headers=${headers}    expected_status=200
+    ${application}=    Find Row By Key    ${work.json()}    convocatoria    robot-sin-asignar
+    Should Be Equal    ${application}[junior_asignado]    ${None}
+    ${junior}=    Find Row By Key    ${application}[revisores_disponibles]    usuario    robot-junior-d
+    ${payload}=    Create Dictionary    junior_id=${junior}[id]
+    ${assigned}=    PATCH On Session    api    /solicitudes/${application}[id]/junior    json=${payload}    headers=${headers}    expected_status=200
+    Should Contain    ${assigned.json()}[mensaje]    asignada
+    ${junior_token}=    Login As    robot-junior-d    robot-ci-junior-password
+    ${junior_headers}=    Bearer Headers    ${junior_token}
+    ${summary}=    GET On Session    api    /solicitudes/resumen-junior    headers=${junior_headers}    expected_status=200
+    Find Row By Key    ${summary.json()}[solicitudes]    convocatoria    robot-sin-asignar
+
+HU-45 Junior rejects a migration certificate with a reason the student can read
+    ${token}=    Login As    robot-junior-b    robot-ci-junior-password
+    ${headers}=    Bearer Headers    ${token}
+    ${pending}=    GET On Session    api    /certificaciones-migratorias    headers=${headers}    expected_status=200
+    ${certificate}=    Find Row By Key    ${pending.json()}    estudiante.cedula    E-8-1004
+    ${no_reason}=    Create Dictionary    decision=rechazar
+    PATCH On Session    api    /certificaciones-migratorias/${certificate}[id]    json=${no_reason}    headers=${headers}    expected_status=400
+    ${with_reason}=    Create Dictionary    decision=rechazar    motivo=La certificación está vencida.
+    PATCH On Session    api    /certificaciones-migratorias/${certificate}[id]    json=${with_reason}    headers=${headers}    expected_status=200
+    ${student_token}=    Login As    robot-student-4@example.test    ${STUDENT_PASSWORD}
+    ${student_headers}=    Bearer Headers    ${student_token}
+    ${mine}=    GET On Session    api    /estudiante/certificacion-migratoria    headers=${student_headers}    expected_status=200
+    Should Be Equal    ${mine.json()}[certificacion][estado]    rechazado
+    Should Be Equal    ${mine.json()}[certificacion][observacion]    La certificación está vencida.
+
+HU-48 Five failed logins lock the account and the lock is audited
+    ${bad}=    Create Dictionary    usuario=robot-junior-c    contrasena=clave-incorrecta
+    FOR    ${attempt}    IN RANGE    4
+        POST On Session    api    /auth/login    json=${bad}    expected_status=401
+    END
+    POST On Session    api    /auth/login    json=${bad}    expected_status=429
+    ${good}=    Create Dictionary    usuario=robot-junior-c    contrasena=robot-ci-junior-password
+    ${sixth}=    POST On Session    api    /auth/login    json=${good}    expected_status=429
+    Should Contain    ${sixth.json()}[error]    bloqueada
+    ${token}=    Login As    ${SENIOR_USER}    ${SENIOR_PASSWORD}
+    ${headers}=    Bearer Headers    ${token}
+    ${params}=    Create Dictionary    accion=bloqueo_sesion
+    ${audit}=    GET On Session    api    /auditoria    params=${params}    headers=${headers}    expected_status=200
+    Find Row By Key    ${audit.json()}[registros]    administrador.usuario    robot-junior-c
+
+HU-49 Senior downloads a dated database backup
+    ${token}=    Login As    ${SENIOR_USER}    ${SENIOR_PASSWORD}
+    ${headers}=    Bearer Headers    ${token}
+    ${backup}=    GET On Session    api    /administradores/respaldo    headers=${headers}    expected_status=200
+    Should Match Regexp    ${backup.headers}[Content-Disposition]    respaldo_\\d{8}_\\d{6}\\.sql
+    Should Contain    ${backup.text}    INSERT INTO "administradores"

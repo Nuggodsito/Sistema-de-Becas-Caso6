@@ -153,10 +153,11 @@ function renderAdminCard(row) {
     const currentAdminId = Number(api.getUser()?.id);
     const canReview = role === "admin_junior" && row.estado === "en_revision"
         && Number(row.junior_asignado_id) === currentAdminId;
-    const canDecide = role === "admin_senior" && row.estado === "pendiente_aprobacion"
-        && Number(row.senior_asignado_id) === currentAdminId;
+    // Sprint 10: cualquier Senior decide lo que remitió un Junior.
+    const canDecide = role === "admin_senior" && row.estado === "pendiente_aprobacion";
     const canReassignJunior = role === "admin_senior" && row.estado === "en_revision";
     const replacementReviewers = row.revisores_disponibles || [];
+    const unassigned = !row.junior_asignado_id;
     const replacementOptions = replacementReviewers.map((reviewer) =>
         '<option value="' + Number(reviewer.id) + '">' +
         escapeHtml(reviewer.nombre_completo || reviewer.usuario) +
@@ -171,12 +172,12 @@ function renderAdminCard(row) {
         <button type="button" class="boton-primario save-application">Registrar decisión</button>`
         : canReassignJunior ? (
             '<div class="junior-reassignment">' +
-            '<label>Reasignar a un Junior<select class="junior-reassignment-select" ' + (replacementReviewers.length ? "required" : "disabled") + '>' +
+            '<label>' + (unassigned ? "Asignar a un Junior" : "Reasignar a otro Junior") + '<select class="junior-reassignment-select" ' + (replacementReviewers.length ? "required" : "disabled") + '>' +
             '<option value="" disabled selected>Seleccione un Junior disponible</option>' + replacementOptions +
             '</select></label>' +
             '<label>Motivo (opcional)<input type="text" maxlength="500" class="junior-reassignment-reason" placeholder="Ej. redistribucion de carga"></label>' +
-            '<p class="junior-work-eligibility">' + (replacementReviewers.length ? "Los Juniors inactivos o de vacaciones no aparecen." : "No hay otro Junior activo y disponible para esta solicitud.") + '</p>' +
-            '<button type="button" class="boton-secundario reassign-junior-application" ' + (replacementReviewers.length ? "" : "disabled") + '>Reasignar manualmente</button>' +
+            '<p class="junior-work-eligibility">' + (replacementReviewers.length ? "Puedes elegir a cualquier Junior; los que están de vacaciones no aparecen." : "No hay Juniors disponibles: todos están de vacaciones.") + '</p>' +
+            '<button type="button" class="' + (unassigned ? "boton-primario" : "boton-secundario") + ' reassign-junior-application" ' + (replacementReviewers.length ? "" : "disabled") + '>' + (unassigned ? "Asignar" : "Reasignar") + '</button>' +
             '</div>'
         )
         : "<p><strong>Estado:</strong> " + escapeHtml(labels[row.estado] || row.estado) + "</p>";
@@ -195,8 +196,8 @@ function renderAdminCard(row) {
         <p><strong>${escapeHtml(student.nombre || "")} ${escapeHtml(student.apellido || "")}</strong> · ${escapeHtml(student.cedula || "")}</p>
         <p>${escapeHtml(student.correo || "")} · Presentada: ${escapeHtml(row.fecha_solicitud || "")}</p>
         ${api.getRole() === "admin_junior" ? studentProfile : ""}
-        ${row.estado === "en_revision" ? `<p><strong>Junior asignado:</strong> ${row.junior_asignado ? escapeHtml(row.junior_asignado.nombre_completo || row.junior_asignado.usuario) : "Sin revisor elegible; solicita apoyo a un Senior."}</p>` : ""}
-        ${row.estado === "pendiente_aprobacion" ? `<p><strong>Senior asignado:</strong> ${row.senior_asignado ? escapeHtml(row.senior_asignado.nombre_completo || row.senior_asignado.usuario) : "Sin asignación disponible. Actualiza el backend y vuelve a cargar la página."}</p>` : ""}
+        ${row.estado === "en_revision" ? `<p><strong>Junior asignado:</strong> ${row.junior_asignado ? escapeHtml(row.junior_asignado.nombre_completo || row.junior_asignado.usuario) : "Sin asignar: un Senior debe asignarla a un Junior."}</p>` : ""}
+        ${row.estado === "pendiente_aprobacion" ? "<p><strong>Decisión:</strong> pendiente; cualquier administrador Senior puede aprobarla o rechazarla.</p>" : ""}
         <p><strong>Centro:</strong> ${escapeHtml(student.centro_atencion || "Sin centro asignado")}</p>
         <div><strong>Documentos:</strong>${documentList ? `<ul class="application-document-list">${documentList}</ul>` : " ninguno"}</div>
         ${controls}<span class="application-feedback" aria-live="polite"></span></div></article>`;
@@ -271,8 +272,7 @@ document.addEventListener("click", async (event) => {
     try {
         const result = await api.actualizarSolicitud(Number(card.dataset.app), nextState,
             card.querySelector(".application-notes").value);
-        const assignedSenior = result.senior_asignado?.nombre_completo || result.senior_asignado?.usuario;
-        feedback.innerHTML = showMessage(nextState === "pendiente_aprobacion" ? `Solicitud enviada a ${assignedSenior || "un administrador Senior"}.` : nextState === "requiere_cambios" ? "Solicitud devuelta al estudiante para correcciones." : nextState === "aprobada" ? "Beca aprobada." : nextState === "rechazada" ? "Solicitud rechazada." : "Revisión guardada.", "exito");
+        feedback.innerHTML = showMessage(nextState === "pendiente_aprobacion" ? "Solicitud enviada a los administradores Senior para su decisión." : nextState === "requiere_cambios" ? "Solicitud devuelta al estudiante para correcciones." : nextState === "aprobada" ? "Beca aprobada." : nextState === "rechazada" ? "Solicitud rechazada." : "Revisión guardada.", "exito");
         card.querySelectorAll("select, textarea, button").forEach((control) => { control.disabled = true; });
     } catch (error) { feedback.innerHTML = showMessage(error.message); }
     finally { button.disabled = false; }

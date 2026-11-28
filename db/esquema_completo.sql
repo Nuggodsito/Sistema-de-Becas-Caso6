@@ -1,7 +1,7 @@
 -- Esquema completo del Sistema de Becas para una base PostgreSQL/Supabase VACÍA.
 --
 -- Equivale a la base original con todas las migraciones de migrations/ ya
--- aplicadas (hasta 20261117_admin_audit_log.sql). No ejecutes las migraciones
+-- aplicadas (hasta 20261127_sprint10.sql). No ejecutes las migraciones
 -- después de este archivo: ya están incluidas.
 --
 -- Fuentes: models/, migrations/, "esquema base de datos.csv" y
@@ -142,7 +142,11 @@ CREATE TABLE documentos (
     ruta_archivo VARCHAR(255) NOT NULL,
     fecha_carga TIMESTAMP NOT NULL DEFAULT now(),
     estado VARCHAR(15) NOT NULL DEFAULT 'pendiente',
-    solicitud_id BIGINT REFERENCES solicitudes_beca(id) ON DELETE CASCADE
+    solicitud_id BIGINT REFERENCES solicitudes_beca(id) ON DELETE CASCADE,
+    observacion VARCHAR(500),
+    revisado_por_id INTEGER REFERENCES administradores(id) ON DELETE SET NULL,
+    fecha_revision TIMESTAMP WITHOUT TIME ZONE,
+    CONSTRAINT ck_documentos_estado CHECK (estado IN ('pendiente', 'verificado', 'rechazado'))
 );
 CREATE INDEX ix_documentos_solicitud ON documentos (solicitud_id);
 
@@ -302,6 +306,15 @@ CREATE TRIGGER trg_registros_auditoria_inmutables
     BEFORE UPDATE OR DELETE ON registros_auditoria
     FOR EACH ROW EXECUTE FUNCTION rechazar_cambios_registros_auditoria();
 
+-- Intentos de inicio de sesión (HU-48) ---------------------------------------
+
+CREATE TABLE intentos_login (
+    identificador VARCHAR(200) PRIMARY KEY,
+    intentos_fallidos INTEGER NOT NULL DEFAULT 0,
+    bloqueado_hasta TIMESTAMP WITHOUT TIME ZONE,
+    ultimo_intento TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now()
+);
+
 -- Seguridad -----------------------------------------------------------------
 -- RLS activado y sin políticas: los roles públicos de Supabase (anon,
 -- authenticated) no pueden leer ni escribir. El backend se conecta como el
@@ -323,3 +336,4 @@ ALTER TABLE cuentas_bancarias_estudiante ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pagos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE historial_pagos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE registros_auditoria ENABLE ROW LEVEL SECURITY;
+ALTER TABLE intentos_login ENABLE ROW LEVEL SECURITY;

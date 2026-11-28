@@ -1,6 +1,6 @@
 """Prepara una base de Supabase NUEVA y VACÍA para el Sistema de Becas.
 
-1. Crea las 16 tablas con db/esquema_completo.sql (incluye RLS activado).
+1. Crea las tablas con db/esquema_completo.sql (incluye RLS activado).
 2. Carga los catálogos desde los CSV exportados de la base original.
 3. Comprueba que cada columna de los modelos existe en la base.
 4. Crea un admin Senior, un admin Junior y un estudiante de prueba, y guarda
@@ -90,7 +90,7 @@ def verificar_modelos(conn):
             problemas.append(f"{nombre}: RLS desactivado")
     if problemas:
         raise SystemExit("La base no coincide con los modelos: " + ", ".join(problemas))
-    print("Verificación: las 16 tablas coinciden con los modelos y tienen RLS activado.")
+    print(f"Verificación: las {len(db.metadata.tables)} tablas coinciden con los modelos y tienen RLS activado.")
 
 
 def crear_usuarios():
