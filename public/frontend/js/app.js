@@ -1,6 +1,6 @@
 import { api } from "./api.js";
-import { renderActiveAdmin, renderRegistroCuenta } from "./auth.js?v=20261118g";
-import { renderHome } from "./inicio.js?v=20261118e";
+import { renderActiveAdmin, renderRegistroCuenta } from "./auth.js";
+import { renderHome } from "./inicio.js";
 import { renderStudents } from "./estudiantes.js";
 import { renderRegister } from "./registrar-estudiante.js";
 import { renderStudentPortal, renderStudentProfile } from "./portal-estudiante.js";
@@ -8,39 +8,46 @@ import { renderAdministradores } from "./administradores.js";
 import { renderJuniorWork } from "./seguimiento-junior.js";
 import { renderPayments } from "./pagos.js";
 import { renderStudentBankAccount } from "./cuenta-bancaria.js";
-import { loadView, showMessage } from "./ui.js";
+import { instalarAvisos, loadView, showMessage } from "./ui.js";
 
 const app = document.querySelector("#app");
+instalarAvisos();
 
 function navigate(view) {
     if (window.location.hash !== view) window.history.pushState(null, "", view);
     render(view);
 }
 
+// El marco del panel (menú, encabezado, aviso de vacaciones) se carga una sola
+// vez por sesión; al cambiar de pantalla solo se reemplaza el contenido.
 async function renderShell(role) {
+    const shellKey = `${role}:${api.getUser()?.id ?? ""}`;
+    if (app.dataset.shell === shellKey && document.querySelector("#view-content")) return;
     app.innerHTML = await loadView(role === "student" ? "views/shell-estudiante.html" : "views/shell.html");
+    app.dataset.shell = shellKey;
     app.classList.remove("is-vacation-readonly");
     renderActiveAdmin();
     const paymentLink = document.querySelector("#senior-payments-link");
     if (paymentLink) paymentLink.hidden = api.getRole() !== "admin_senior";
     if (role !== "student") {
+        // Sin await: la pantalla se muestra sin esperar esta consulta.
         const banner = document.querySelector("#availability-banner");
-        try {
-            const availability = await api.miDisponibilidad();
+        api.miDisponibilidad().then((availability) => {
             if (availability.acceso_limitado) {
                 app.classList.add("is-vacation-readonly");
                 banner.textContent = availability.mensaje;
                 banner.hidden = false;
             }
-        } catch (error) {
+        }).catch((error) => {
             if (error.status === 403) {
                 banner.textContent = error.message;
                 banner.hidden = false;
             }
-        }
+        });
     }
     document.querySelector("#logout-button").addEventListener("click", () => {
         api.clearSession();
+        delete app.dataset.shell;
         navigate("#publico");
     });
 }
@@ -137,6 +144,7 @@ async function render(view = window.location.hash || "#publico") {
             window.location.replace("/login.html");
             return;
         }
+        delete app.dataset.shell;
         if (view === "#registro") return renderRegistroCuenta(app);
         app.innerHTML = await loadView("views/publico.html");
         return;

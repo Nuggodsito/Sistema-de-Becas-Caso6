@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy.pool import NullPool
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
@@ -24,9 +23,15 @@ def _database_url():
 class Config:
     SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    # En Vercel cada invocación puede ser una instancia nueva: no se mantiene un
-    # pool propio y se delega en el pooler de Supabase (puerto 6543).
-    SQLALCHEMY_ENGINE_OPTIONS = {"poolclass": NullPool} if ON_VERCEL else {"pool_pre_ping": True}
+    # Conexiones a la base: se reutilizan mientras la función de Vercel siga
+    # encendida (antes se abría una nueva en cada petición: +60-80 ms). Un pool
+    # pequeño basta porque el pooler de Supabase (puerto 6543) reparte las
+    # conexiones reales; pre_ping descarta las que el pooler ya cerró.
+    SQLALCHEMY_ENGINE_OPTIONS = {
+        "pool_pre_ping": True,
+        "pool_recycle": 240,
+        **({"pool_size": 2, "max_overflow": 3} if ON_VERCEL else {}),
+    }
     SECRET_KEY = os.getenv("SECRET_KEY", "")
     TOKEN_TTL_SECONDS = int(os.getenv("TOKEN_TTL_SECONDS", "3600"))
 

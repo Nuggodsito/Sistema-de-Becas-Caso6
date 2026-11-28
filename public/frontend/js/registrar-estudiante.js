@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
+import { opcionGuia, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
 import { MENSAJE_CEDULA, cedulaValida } from "./identificacion.js";
 
 const MAX_FILE_SIZE = MAX_UPLOAD_BYTES;
@@ -205,7 +205,7 @@ function renderCentrosAtencion() {
         panama_oeste: "Panamá Oeste", veraguas: "Veraguas", guna_yala: "Guna Yala",
         embera_wounaan: "Emberá-Wounaan", ngabe_bugle: "Ngäbe-Buglé",
     };
-    select.replaceChildren(new Option("Seleccione su centro IFARHU", ""));
+    select.replaceChildren(opcionGuia("Seleccione su centro IFARHU"));
     const groups = new Map();
     for (const center of assignedCenters) {
         if (!groups.has(center.provincia)) {
@@ -222,7 +222,7 @@ function renderCentrosAtencion() {
 function renderProgramasBeca() {
     const select = document.querySelector("#programa_solicitado");
     const selected = select.value;
-    select.replaceChildren(new Option("Selecciona un programa", ""));
+    select.replaceChildren(opcionGuia("Selecciona un programa"));
     const grupos = new Map();
     for (const programa of programasBeca) {
         if (!grupos.has(programa.categoria)) {

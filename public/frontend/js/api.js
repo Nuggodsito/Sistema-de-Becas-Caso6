@@ -3,6 +3,31 @@ const ADMIN_KEY = "becas_admin";
 const USER_KEY = "becas_user";
 const ROLE_KEY = "becas_role";
 
+// Avisa a la interfaz cuándo hay peticiones en curso (botón "Enviando…", ui.js).
+let peticionesEnCurso = 0;
+async function fetchConAviso(...args) {
+    peticionesEnCurso += 1;
+    window.dispatchEvent(new CustomEvent("api-ocupada", { detail: peticionesEnCurso }));
+    try {
+        return await window.fetch(...args);
+    } finally {
+        peticionesEnCurso -= 1;
+        window.dispatchEvent(new CustomEvent("api-libre", { detail: peticionesEnCurso }));
+    }
+}
+
+// Catálogos que casi no cambian: se piden una vez por pestaña.
+const catalogos = new Map();
+function catalogo(path) {
+    if (!catalogos.has(path)) {
+        catalogos.set(path, request(path).catch((error) => {
+            catalogos.delete(path);
+            throw error;
+        }));
+    }
+    return catalogos.get(path);
+}
+
 function getToken() {
     return sessionStorage.getItem(TOKEN_KEY);
 }
@@ -44,7 +69,7 @@ async function request(path, options = {}) {
         headers.set("Content-Type", "application/json");
     }
 
-    const response = await fetch(`${window.APP_CONFIG.apiBaseUrl}${path}`, {
+    const response = await fetchConAviso(`${window.APP_CONFIG.apiBaseUrl}${path}`, {
         ...options,
         headers
     });
@@ -74,7 +99,7 @@ async function requestBlob(path) {
     const headers = new Headers();
     const token = getToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(`${window.APP_CONFIG.apiBaseUrl}${path}`, { headers });
+    const response = await fetchConAviso(`${window.APP_CONFIG.apiBaseUrl}${path}`, { headers });
     if (!response.ok) {
         let data = null;
         try { data = await response.json(); } catch { data = null; }
@@ -110,7 +135,7 @@ export const api = {
         body.append("constancia_migratoria", certificacionMigratoria);
         return request("/auth/registro-estudiante", { method: "POST", body });
     },
-    listarCentrosAtencion() { return request("/centros-atencion"); },
+    listarCentrosAtencion() { return catalogo("/centros-atencion"); },
     listarAdministradores() { return request("/administradores"); },
     listarAuditoria(filtros = {}) {
         const query = new URLSearchParams(
@@ -146,7 +171,7 @@ export const api = {
     async abrirDocumento(id) {
         const tab = window.open("about:blank", "_blank");
         try {
-            const response = await fetch(`${window.APP_CONFIG.apiBaseUrl}/documentos/${id}/archivo`, {
+            const response = await fetchConAviso(`${window.APP_CONFIG.apiBaseUrl}/documentos/${id}/archivo`, {
                 headers: { Authorization: `Bearer ${getToken()}` },
             });
             if (!response.ok) {
@@ -234,13 +259,13 @@ export const api = {
         });
     },
     listarUniversidades() {
-        return request("/universidades");
+        return catalogo("/universidades");
     },
     listarProgramasBeca() {
-        return request("/programas-beca");
+        return catalogo("/programas-beca");
     },
     listarTiposDocumento() {
-        return request("/tipos-documento");
+        return catalogo("/tipos-documento");
     },
     registrarEstudiante(estudiante) {
         return request("/estudiantes", {

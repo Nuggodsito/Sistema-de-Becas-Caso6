@@ -125,8 +125,8 @@ export async function renderStudentProfile(container) {
             <p>Esta informacion se usa en la simulacion academica de pagos.</p>
             <p>Cuenta activa: ${account ? `${escapeHtml(account.banco)} / ${escapeHtml(account.tipo_cuenta)} / ${escapeHtml(account.numero_mascara)}` : "Sin registrar"}</p>
             <form id="student-bank-account-form" class="student-bank-form">
-                <label>Banco<select name="banco" required><option value="">Selecciona tu banco</option>${existingBank}${bankOptions}</select></label>
-                <label>Tipo de cuenta<select name="tipo_cuenta" required><option value="">Selecciona</option><option value="ahorro">Ahorro</option><option value="corriente">Corriente</option><option value="otro">Otro</option></select></label>
+                <label>Banco<select name="banco" required><option value="" disabled selected>Selecciona tu banco</option>${existingBank}${bankOptions}</select></label>
+                <label>Tipo de cuenta<select name="tipo_cuenta" required><option value="" disabled selected>Selecciona</option><option value="ahorro">Ahorro</option><option value="corriente">Corriente</option><option value="otro">Otro</option></select></label>
                 <label>Numero de cuenta<input name="numero_cuenta" maxlength="50" autocomplete="off" required></label>
                 <label>Titular<input name="titular" maxlength="150" required></label>
                 <label class="student-bank-sole-owner"><input type="checkbox" name="titular_unico_confirmado" required><span>Confirmo que soy el unico titular de la cuenta.</span></label>
@@ -166,13 +166,13 @@ function renderAdminCard(row) {
     const controls = canReview ? `<label>Resultado de revisión <select class="application-state"><option value="en_revision">Mantener en revisión</option><option value="requiere_cambios">Devolver al estudiante para correcciones</option><option value="pendiente_aprobacion">Enviar al Admin Senior</option></select></label>
         <label>Observaciones <textarea class="application-notes" rows="2">${escapeHtml(row.observaciones_admin || "")}</textarea></label>
         <button type="button" class="boton-primario save-application">Guardar revisión</button>`
-        : canDecide ? `<label>Decisión del Admin Senior <select class="application-state"><option value="">Seleccione una decisión</option><option value="aprobada">Aprobar beca</option><option value="rechazada">Rechazar solicitud</option></select></label>
+        : canDecide ? `<label>Decisión del Admin Senior <select class="application-state"><option value="" disabled selected>Seleccione una decisión</option><option value="aprobada">Aprobar beca</option><option value="rechazada">Rechazar solicitud</option></select></label>
         <label>Observaciones <textarea class="application-notes" rows="2">${escapeHtml(row.observaciones_admin || "")}</textarea></label>
         <button type="button" class="boton-primario save-application">Registrar decisión</button>`
         : canReassignJunior ? (
             '<div class="junior-reassignment">' +
             '<label>Reasignar a un Junior<select class="junior-reassignment-select" ' + (replacementReviewers.length ? "required" : "disabled") + '>' +
-            '<option value="">Seleccione un Junior disponible</option>' + replacementOptions +
+            '<option value="" disabled selected>Seleccione un Junior disponible</option>' + replacementOptions +
             '</select></label>' +
             '<label>Motivo (opcional)<input type="text" maxlength="500" class="junior-reassignment-reason" placeholder="Ej. redistribucion de carga"></label>' +
             '<p class="junior-work-eligibility">' + (replacementReviewers.length ? "Los Juniors inactivos o de vacaciones no aparecen." : "No hay otro Junior activo y disponible para esta solicitud.") + '</p>' +

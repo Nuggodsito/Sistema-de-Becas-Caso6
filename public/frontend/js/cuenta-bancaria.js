@@ -29,8 +29,8 @@ function accountForm(account = null) {
     return `<form id="bank-account-form" class="bank-account-form tarjeta-formulario">
         <h3>Datos de la cuenta bancaria</h3>
         <p>Selecciona el banco donde tienes tu cuenta. La lista incluye bancos oficiales y entidades con licencia general en Panamá.</p>
-        <label>Banco<select name="banco" required><option value="">Selecciona tu banco</option>${oldBank}${bankOptions}</select></label>
-        <label>Tipo de cuenta<select name="tipo_cuenta" required><option value="">Selecciona el tipo</option><option value="ahorro" ${account?.tipo_cuenta === "ahorro" ? "selected" : ""}>Ahorro</option><option value="corriente" ${account?.tipo_cuenta === "corriente" ? "selected" : ""}>Corriente</option><option value="otro" ${account?.tipo_cuenta === "otro" ? "selected" : ""}>Otro</option></select></label>
+        <label>Banco<select name="banco" required><option value="" disabled selected>Selecciona tu banco</option>${oldBank}${bankOptions}</select></label>
+        <label>Tipo de cuenta<select name="tipo_cuenta" required><option value="" disabled selected>Selecciona el tipo</option><option value="ahorro" ${account?.tipo_cuenta === "ahorro" ? "selected" : ""}>Ahorro</option><option value="corriente" ${account?.tipo_cuenta === "corriente" ? "selected" : ""}>Corriente</option><option value="otro" ${account?.tipo_cuenta === "otro" ? "selected" : ""}>Otro</option></select></label>
         <label>Número de cuenta<input name="numero_cuenta" maxlength="50" autocomplete="off" value="" placeholder="Vuelve a escribir el número de cuenta" required></label>
         <label>Nombre del titular como aparece en el banco<input name="titular" maxlength="150" autocomplete="name" value="${escapeHtml(account?.titular || "")}" required></label>
         <label class="bank-certification-upload">Certificación bancaria original (PDF)<input name="certificacion" type="file" accept="application/pdf,.pdf" required><small>PDF original, máximo ${MAX_UPLOAD_MB} MB. Debe demostrar que eres el único titular.</small></label>

@@ -82,7 +82,7 @@ function renderTask(row) {
         '</div>' +
         '<div class="junior-reassignment">' +
             '<label>Reasignar a<select data-reviewer-select ' + (candidates.length ? "required" : "disabled") + '>' +
-                '<option value="">Seleccione un Junior disponible</option>' + candidateOptions +
+                '<option value="" disabled selected>Seleccione un Junior disponible</option>' + candidateOptions +
             '</select></label>' +
             '<label>Motivo (opcional)<input type="text" maxlength="500" data-reassignment-reason placeholder="Ej. redistribuci&#243;n de carga"></label>' +
             '<p class="junior-work-eligibility">' + escapeHtml(eligibleMessage) + ' &middot; Los Juniors inactivos o de vacaciones no aparecen.</p>' +

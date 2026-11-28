@@ -4,12 +4,8 @@ import json
 from xml.sax.saxutils import escape
 
 from flask import Blueprint, g, jsonify, request, send_file
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import landscape, letter
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+# reportlab se importa solo al exportar el PDF: cargarlo al arrancar hacía más
+# lento el arranque en frío de la función en Vercel.
 
 from api import error, require_admin_role
 from extensions import db
@@ -51,7 +47,8 @@ def _filtered_query(admin):
             "La fecha desde no puede ser posterior a la fecha hasta.", 400,
         )
 
-    query = RegistroAuditoria.query.filter_by(centro_atencion_id=admin.centro_atencion_id)
+    # Sprint 10: la revisión no depende del centro, así que la auditoría es una sola.
+    query = RegistroAuditoria.query
     administrator_id = request.args.get("administrador_id", type=int)
     if request.args.get("administrador_id") and administrator_id is None:
         return None, None, None, error("administrador_id debe ser un entero.", 400)
@@ -129,7 +126,6 @@ def listar_registros():
             .offset((page - 1) * page_size).limit(page_size).all())
     administrators = (
         db.session.query(Administrador)
-        .filter_by(centro_atencion_id=admin.centro_atencion_id)
         .order_by(Administrador.nombre_completo, Administrador.usuario)
         .all()
     )
@@ -163,6 +159,8 @@ def _safe_values(value):
 
 def _paragraph(value, style):
     text = escape(str(value if value is not None else "—"))
+    from reportlab.platypus import Paragraph
+
     return Paragraph(text.replace("\n", "<br/>"), style)
 
 
@@ -175,6 +173,13 @@ def _event_time(value):
 
 
 def _render_pdf(rows, admin, start_date, end_date):
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import inch
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
     output = BytesIO()
     page_width, _ = landscape(letter)
     margin = 0.35 * inch

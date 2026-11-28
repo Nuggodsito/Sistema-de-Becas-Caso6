@@ -65,7 +65,7 @@ class AuditRoutesTest(unittest.TestCase):
     def _headers(admin):
         return {"Authorization": f"Bearer {issue_token(admin)}"}
 
-    def test_senior_can_read_only_audit_records_from_same_office_including_self(self):
+    def test_senior_reads_audit_records_from_every_office_including_self(self):
         self.client.post("/auth/login", json={
             "usuario": "audit-senior", "contrasena": "test-password",
         }, headers={"User-Agent": "Audit test browser"})
@@ -88,11 +88,12 @@ class AuditRoutesTest(unittest.TestCase):
         response = self.client.get("/auditoria", headers=self.senior_headers)
 
         self.assertEqual(response.status_code, 200, response.json)
-        self.assertEqual(response.json["total"], 3)
+        # Sprint 10: la auditoría ya no se separa por oficina (incluye al Senior de otra).
+        self.assertEqual(response.json["total"], 4)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertCountEqual(
             [admin["id"] for admin in response.json["administradores"]],
-            [self.senior.id, self.junior.id],
+            [self.senior.id, self.junior.id, self.other_senior.id],
         )
         records = response.json["registros"]
         login_record = next(row for row in records if row["administrador"]["id"] == self.senior.id

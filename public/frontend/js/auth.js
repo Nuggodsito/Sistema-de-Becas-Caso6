@@ -1,5 +1,5 @@
-import { api } from "./api.js?v=20261118f";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, loadView, showMessage } from "./ui.js";
+import { api } from "./api.js";
+import { opcionGuia, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, loadView, showMessage } from "./ui.js";
 import { MENSAJE_CEDULA, cedulaValida, normalizarCedula, prefijoCedula } from "./identificacion.js";
 
 export function renderActiveAdmin() {
@@ -52,7 +52,7 @@ export async function renderRegistroCuenta(app) {
     updateMigrationRequirements();
     try {
         const centers = await api.listarCentrosAtencion();
-        centerSelect.replaceChildren(new Option("Seleccione su centro IFARHU", ""));
+        centerSelect.replaceChildren(opcionGuia("Seleccione su centro IFARHU"));
         const provinceNames = provinceLabels();
         const groups = new Map();
         for (const center of centers) {
