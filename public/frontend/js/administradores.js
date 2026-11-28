@@ -216,8 +216,8 @@ async function refreshAdminManagement(container) {
     renderAbsences(container.querySelector("#admin-absences-list"), absences);
 }
 
+// Fecha de hoy en Panamá (AAAA-MM-DD), la misma que usa el servidor; no la del
+// reloj de la computadora, que puede estar en otra zona horaria.
 function localDate() {
-    const now = new Date();
-    const offset = now.getTimezoneOffset() * 60_000;
-    return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Panama" }).format(new Date());
 }
