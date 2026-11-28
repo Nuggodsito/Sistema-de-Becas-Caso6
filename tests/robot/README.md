@@ -25,3 +25,18 @@ En otra terminal, desde esa misma carpeta:
 ```powershell
 python -m robot --outputdir results/robot tests/robot/
 ```
+
+## En Windows sin PostgreSQL instalado (pgserver)
+
+`pgserver` trae un PostgreSQL desechable que se instala con pip:
+
+```powershell
+python -m pip install pgserver robotframework robotframework-requests robotframework-browser
+rfbrowser init chromium
+python -c "import pgserver; s = pgserver.get_server('pgdata', cleanup_mode=None); print(s.get_uri())"
+# Crea la base robot-test en ese servidor y usa su puerto en DATABASE_URL:
+$env:DATABASE_URL = 'postgresql+psycopg2://postgres@127.0.0.1:<puerto>/robot-test'
+python tests/prepare_robot_db.py
+python -m flask --app app run --port 5000          # en otra terminal
+python -m robot --outputdir results/robot tests/robot/ tests/robot-ui/
+```

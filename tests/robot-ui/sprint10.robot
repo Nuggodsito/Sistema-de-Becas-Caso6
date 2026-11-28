@@ -17,12 +17,14 @@ ${SENIOR_PASS}     %{ROBOT_ADMIN_PASSWORD=robot-ci-admin-password}
 ${JUNIOR_USER}     %{ROBOT_JUNIOR_USER=robot-junior-b}
 ${JUNIOR_PASS}     %{ROBOT_JUNIOR_PASSWORD=robot-ci-junior-password}
 ${EVIDENCIA}       ${OUTPUT DIR}${/}capturas
-${CLAVE_ESTUDIANTE}    ClaveDePrueba-2026
 
 *** Keywords ***
 Preparar Suite
     ${sufijo}=    Evaluate    str(__import__('random').randint(100000, 999999))
     Set Suite Variable    ${SUFIJO}    ${sufijo}
+    # Clave aleatoria para las cuentas de estudiante que crea la suite; se escribe con Fill Secret.
+    ${clave}=    Evaluate    __import__('secrets').token_urlsafe(12)
+    Set Suite Variable    ${CLAVE_ESTUDIANTE}    ${clave}
     ${hoy}=    Evaluate    __import__('datetime').datetime.now(__import__('zoneinfo').ZoneInfo('America/Bogota')).date().isoformat()
     Set Suite Variable    ${HOY}    ${hoy}
     Create File    ${OUTPUT DIR}${/}certificacion-prueba.pdf    %PDF-1.4\n% Certificacion migratoria de prueba (HU-46)\n
@@ -48,8 +50,8 @@ Llenar Registro
     Fill Text    css=#correo-cuenta    ${correo}
     Fill Text    css=#telefono-cuenta    6123-4567
     Select Options By    css=#centro-atencion-cuenta    index    1
-    Fill Text    css=#contrasena-cuenta    ${CLAVE_ESTUDIANTE}
-    Fill Text    css=#confirmar-cuenta    ${CLAVE_ESTUDIANTE}
+    Fill Secret    css=#contrasena-cuenta    $CLAVE_ESTUDIANTE
+    Fill Secret    css=#confirmar-cuenta    $CLAVE_ESTUDIANTE
 
 Enviar Registro Y Esperar
     [Arguments]    ${clase}
@@ -112,7 +114,7 @@ Escenario 2 - Formato de cedula invalido
     Should Contain    ${texto}    Cédula no válida
     Captura    02-cedula-invalida
     ${datos}=    Create Dictionary    cedula=14-123-4567    nombre=Prueba    apellido=Servidor
-    ...    correo=hu46-invalido-api-${SUFIJO}@example.test    telefono=61234567    contrasena=${CLAVE_ESTUDIANTE}    centro_atencion_id=${1}
+    ...    correo=hu46-invalido-api-${SUFIJO}@example.test    telefono=61234567    contrasena=no-se-usa-1234    centro_atencion_id=${1}
     ${respuesta}=    POST On Session    api    /auth/registro-estudiante    json=${datos}    expected_status=400
     Should Contain    ${respuesta.json()}[error]    Cédula no válida
 
