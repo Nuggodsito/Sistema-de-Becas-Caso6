@@ -70,16 +70,26 @@ def gestion():
             continue
         account = (db.session.query(CuentaBancariaEstudiante)
                    .filter_by(estudiante_id=student.id, estado="activa").first())
+        programa = programa_de_beca(scholarship)
+        monto = monto_programa(programa) if programa else None
         scholarships.append({
             "beca": {"id": scholarship.id, "tipo_beca": scholarship.tipo_beca.nombre,
-                     "estado": scholarship.estado},
+                     "estado": scholarship.estado, "programa": programa,
+                     "monto_politica": f"{monto:.2f}" if monto is not None else None},
             "estudiante": {"id": student.id, "nombre": student.nombre, "apellido": student.apellido,
                            "cedula": student.cedula},
             "cuenta_bancaria": _student_account(account),
         })
     payments = (db.session.query(Pago).join(Beca).order_by(Pago.fecha_pago.desc(), Pago.id.desc()).all())
+    from routes.gobierno import pago_rechazado_json
+
+    rechazados = db.session.query(PagoRechazado).order_by(PagoRechazado.creado_en.desc()).limit(50).all()
+    vigente = politica_vigente()
     return jsonify({"becas_activas": scholarships,
-                    "pagos": [payment_json(p) for p in payments if admin_can_access_student(p.beca.estudiante)]})
+                    "pagos": [payment_json(p) for p in payments if admin_can_access_student(p.beca.estudiante)],
+                    "intentos_rechazados": [pago_rechazado_json(r) for r in rechazados],
+                    "politica": {"version": vigente.version, "periodicidad": vigente.valores.get("periodicidad_pago"),
+                                 "periodo_actual": periodo_de(bogota_now().date())}})
 
 
 def programa_de_beca(scholarship):

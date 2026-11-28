@@ -152,6 +152,25 @@ export const api = {
         return requestBlob(`/auditoria/exportar${search ? `?${search}` : ""}`);
     },
     miDisponibilidad() { return request("/administradores/mi-disponibilidad"); },
+    // Políticas, transparencia, indicadores, notificaciones y duplicados
+    politicaVigente() { return request("/politica/vigente"); },
+    historialPoliticas() { return request("/politicas"); },
+    cambiarPolitica(valores, motivo) {
+        return request("/politicas", { method: "POST", body: JSON.stringify({ valores, motivo }) });
+    },
+    transparencia() { return request("/transparencia"); },
+    indicadores() { return request("/indicadores"); },
+    notificaciones() { return request("/notificaciones"); },
+    marcarNotificacionesLeidas(ids) {
+        return request("/notificaciones/leidas", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) });
+    },
+    alertasDuplicado(estado = "pendiente") {
+        return request(`/alertas-duplicado?estado=${encodeURIComponent(estado)}`);
+    },
+    analizarDuplicados() { return request("/alertas-duplicado/analizar", { method: "POST" }); },
+    revisarAlerta(id, estado, nota) {
+        return request(`/alertas-duplicado/${id}`, { method: "PATCH", body: JSON.stringify({ estado, nota }) });
+    },
     // HU-45: certificación migratoria
     listarCertificados(estado = "pendiente") {
         return request(`/certificaciones-migratorias?estado=${encodeURIComponent(estado)}`);

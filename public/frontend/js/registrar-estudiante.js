@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { opcionGuia, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
+import { POLITICA, opcionGuia, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
 import { MENSAJE_CEDULA, cedulaValida } from "./identificacion.js";
 
 const MAX_FILE_SIZE = MAX_UPLOAD_BYTES;
@@ -520,6 +520,13 @@ function actualizarSecciones() {
     mostrar("#institucion-destino-field", esInternacional || esServidorPublico);
     mostrar("#logro-field", esMerito);
     mostrar("#convocatoria-field", esInternacional || esMerito || esServidorPublico);
+    // Si la política exige un documento para este programa, su casilla siempre se muestra.
+    if (seleccionado) {
+        const exigidos = new Set(documentosObligatorios());
+        document.querySelectorAll("[data-upload-card]").forEach((card) => {
+            if (exigidos.has(card.dataset.uploadCard)) card.hidden = false;
+        });
+    }
     const documentoAdicional = document.querySelector('[data-upload-card="otro_documento"]');
     const detalleDocumento = {
         internacional: ["Documentos de la convocatoria", "Carta de admisión, oferta académica y demás documentos solicitados por la convocatoria."],
@@ -632,8 +639,19 @@ function archivosEnFormulario() {
     return files;
 }
 
+// Documentos del programa según la política vigente (los define el Senior);
+// si no se pudo cargar la política, se usan los de siempre.
+function documentosDelPrograma(program) {
+    const nombres = POLITICA?.valores?.documentos_por_programa?.[program];
+    if (!Array.isArray(nombres)) return null;
+    const categoria = Object.fromEntries(Object.entries(DOCUMENT_TYPES).map(([clave, nombre]) => [nombre, clave]));
+    return nombres.map((nombre) => categoria[nombre]).filter(Boolean);
+}
+
 function documentosObligatorios() {
-    const required = ["identificacion_estudiante", "foto_carne"];
+    const programaElegido = document.querySelector("#programa_solicitado").value;
+    const dePolitica = documentosDelPrograma(programaElegido);
+    const required = dePolitica ? [...dePolitica] : ["identificacion_estudiante", "foto_carne"];
     const age = edadEnFecha(document.querySelector("#fecha_nacimiento").value);
     const level = document.querySelector("#nivel_educativo").value;
     const program = document.querySelector("#programa_solicitado").value;
@@ -644,12 +662,12 @@ function documentosObligatorios() {
     if (document.querySelector("#programa_solicitado").value === "discapacidad" && SCHOOL_LEVELS.has(level)) {
         required.push("comprobante_matricula");
     }
-    if (SOCIOECONOMIC_PROGRAMS.has(program)) required.push("declaracion_socioeconomica");
+    if (!dePolitica && SOCIOECONOMIC_PROGRAMS.has(program)) required.push("declaracion_socioeconomica");
     if (document.querySelector("#tiene_discapacidad").value === "si") required.push("formulario_discapacidad");
-    if (program === "internacional" || MERIT_PROGRAMS.has(program) || program === "servidores_publicos") {
+    if (!dePolitica && (program === "internacional" || MERIT_PROGRAMS.has(program) || program === "servidores_publicos")) {
         required.push("otro_documento");
     }
-    return required;
+    return [...new Set(required)];
 }
 
 function recopilarDatos() {

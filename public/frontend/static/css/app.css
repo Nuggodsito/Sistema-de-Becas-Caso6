@@ -2713,3 +2713,123 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.75; }
 .certificado-estudiante.cert-verificado { border-left-color: #17633b; }
 .certificado-subir { display: grid; gap: 10px; max-width: 520px; }
 .respaldo-bd p { margin: 6px 0 12px; }
+
+/* ===== Sprint 10 (cierre): gobierno, transparencia y notificaciones ===== */
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.gobierno-page { display: grid; gap: 18px; }
+.indicador-nota { color: #5b6d7f; font-size: 14px; margin: 6px 0; line-height: 1.5; }
+
+/* Tarjetas de cifras (KPI) */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.kpi { background: #fff; border: 1px solid #dce5ee; border-radius: 12px; padding: 16px 18px; display: grid; gap: 4px; box-shadow: 0 4px 14px #18355008; }
+.kpi-etiqueta { font-size: 13px; color: #5b6d7f; }
+.kpi-valor { font-size: clamp(24px, 3vw, 32px); color: #14365a; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.kpi-detalle { font-size: 13px; color: #5b6d7f; }
+
+/* Barras horizontales de una serie */
+.indicadores-graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.indicador-grafico { background: #fff; border: 1px solid #dce5ee; border-radius: 12px; padding: 16px 18px; }
+.indicador-grafico h3 { margin: 0 0 6px; font-size: 17px; color: #183550; }
+.barras { display: grid; gap: 10px; margin-top: 10px; }
+.barra-fila { position: relative; display: grid; grid-template-columns: minmax(110px, 38%) 1fr auto; align-items: center; gap: 10px; padding: 3px 4px; border-radius: 6px; outline: none; }
+.barra-fila:hover, .barra-fila:focus-visible { background: #f1f6fb; }
+.barra-fila:focus-visible { box-shadow: 0 0 0 2px #1769aa; }
+.barra-nombre { font-size: 14px; color: #25364a; overflow-wrap: anywhere; }
+.barra-nombre small { color: #8a5a00; }
+.barra-pista { height: 14px; background: #eef2f6; border-radius: 4px; overflow: hidden; }
+.barra-relleno { display: block; height: 100%; background: #1769aa; border-radius: 0 4px 4px 0; }
+.barra-valor { font-size: 14px; font-weight: 700; color: #183550; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.barra-fila[data-tooltip]:hover::after, .barra-fila[data-tooltip]:focus-visible::after {
+    content: attr(data-tooltip); position: absolute; left: 38%; bottom: calc(100% + 4px); z-index: 5;
+    background: #14365a; color: #fff; font-size: 13px; padding: 6px 9px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+}
+.indicador-tabla { margin-top: 12px; font-size: 14px; }
+.indicador-tabla table, .politica-cambios, .tabla-pagos { width: 100%; border-collapse: collapse; }
+.indicador-tabla th, .indicador-tabla td, .politica-cambios th, .politica-cambios td, .tabla-pagos th, .tabla-pagos td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e6edf3; vertical-align: top; }
+.indicador-vacio { color: #5b6d7f; }
+.tabla-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.tabla-pagos { background: #fff; border: 1px solid #dce5ee; border-radius: 10px; font-size: 14px; }
+.motivos-bloqueo { margin: 0; padding-left: 18px; color: #7d1720; }
+
+/* Políticas y reglas */
+.politica-vigente { margin: 0; color: #25364a; }
+.politica-form h3 { margin: 18px 0 8px; color: #183550; }
+.politica-form label.grupo-campo { display: grid; gap: 6px; }
+.politica-form input, .politica-form select, .politica-form textarea { padding: 9px 10px; border: 1px solid #bdc9d6; border-radius: 6px; font: inherit; }
+.politica-form small { color: #5b6d7f; }
+.politica-montos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 16px; }
+.politica-monto { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid #eef2f6; font-size: 14px; }
+.campo-moneda { display: flex; align-items: center; gap: 6px; flex: none; }
+.campo-moneda input { width: 110px; text-align: right; }
+.politica-docs-grupo { display: grid; gap: 6px; margin-bottom: 14px; }
+.politica-docs { background: #f8fafc; border: 1px solid #e2e9ef; border-radius: 8px; padding: 8px 12px; }
+.politica-docs summary { cursor: pointer; font-weight: 600; color: #183550; }
+.politica-docs summary small { font-weight: 400; color: #5b6d7f; }
+.politica-docs-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 14px; padding: 10px 0 4px; font-size: 14px; }
+.politica-version h4 { margin: 0 0 4px; color: #183550; }
+.politica-version h4 small { font-weight: 400; color: #5b6d7f; }
+
+/* Alertas de duplicados */
+.alerta-estudiantes { margin: 8px 0; padding-left: 20px; }
+.alerta-estudiantes li { margin: 4px 0; overflow-wrap: anywhere; }
+.estado-alerta-pendiente { background: #fff2cc; color: #725500; }
+.estado-alerta-revisada { background: #e3f5eb; color: #17633b; }
+.estado-alerta-descartada { background: #edf2f7; color: #3d4f61; }
+.alerta-duplicado h3 { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 0; }
+.alerta-duplicado textarea { width: 100%; max-width: 600px; padding: 9px; border: 1px solid #bdc9d6; border-radius: 6px; font: inherit; }
+.estado-pago-pagado_simulado { background: #e3f5eb; color: #17633b; }
+.estado-pago-pendiente { background: #fff2cc; color: #725500; }
+.estado-pago-fallido_simulado, .estado-pago-cancelado { background: #fde8e8; color: #9c1d27; }
+
+/* Línea de tiempo tipo rastreo de paquete */
+.student-scholarship-grid.con-linea-tiempo { grid-template-columns: 1fr; }
+.student-scholarship-grid.con-linea-tiempo .student-scholarship-card { display: grid; grid-template-columns: 150px 1fr; }
+.student-scholarship-grid.con-linea-tiempo .scholarship-illustration { height: auto; min-height: 100%; }
+.student-scholarship-grid.con-linea-tiempo .student-card-body h3 { min-height: 0; }
+.linea-tiempo { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 16px 0 6px; padding: 0; }
+.paso { position: relative; display: grid; justify-items: center; align-content: start; text-align: center; gap: 6px; }
+.paso::before { content: ""; position: absolute; top: 14px; left: calc(-50% + 18px); width: calc(100% - 36px); height: 3px; background: #dce5ee; }
+.paso:first-child::before { display: none; }
+.paso-completado::before, .paso-actual::before, .paso-devuelto::before, .paso-rechazado::before { background: #1769aa; }
+.paso-icono { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: #fff; border: 3px solid #c8d3de; color: #fff; z-index: 1; }
+.paso-completado .paso-icono { background: #17633b; border-color: #17633b; }
+.paso-actual .paso-icono { background: #fff; border-color: #1769aa; color: #1769aa; }
+.paso-devuelto .paso-icono { background: #a86b00; border-color: #a86b00; }
+.paso-rechazado .paso-icono { background: #b4232f; border-color: #b4232f; }
+.paso-texto { display: grid; gap: 2px; font-size: 13px; color: #3d4f61; }
+.paso-texto strong { color: #183550; font-size: 14px; }
+.paso-pendiente .paso-texto strong { color: #7a8a9a; font-weight: 600; }
+.paso-detalle { color: #8a5a00; }
+.paso-motivo { margin: 4px 0 0; padding: 6px 8px; background: #fff7e6; border-radius: 6px; text-align: left; color: #5c3d00; }
+.paso-rechazado .paso-motivo { background: #fdf0f1; color: #7d1720; }
+
+/* Campanita de notificaciones */
+.panel-topbar { position: relative; }
+.campana { position: relative; margin-left: 12px; }
+.campana-boton { position: relative; width: 42px; height: 42px; border-radius: 50%; border: 1px solid #d5e1ec; background: #fff; cursor: pointer; font-size: 19px; }
+.campana-boton:hover { background: #eef4f8; }
+.campana-contador { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #b4232f; color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.campana-contador[hidden] { display: none; }
+.campana-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(380px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; background: #fff; border: 1px solid #dce5ee; border-radius: 12px; box-shadow: 0 14px 34px #14365a2e; z-index: 50; }
+.campana-encabezado { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; background: #fff; border-bottom: 1px solid #eef2f6; }
+.campana-leer { border: 0; background: none; color: #1769aa; cursor: pointer; font: inherit; font-size: 13px; }
+.campana-lista { list-style: none; margin: 0; padding: 0; }
+.campana-item { width: 100%; text-align: left; border: 0; border-bottom: 1px solid #eef2f6; background: #fff; padding: 11px 14px; display: grid; gap: 3px; cursor: pointer; font: inherit; color: #3d4f61; }
+.campana-item:hover { background: #f5f8fc; }
+.campana-item.no-leida { background: #eef6fd; border-left: 4px solid #1769aa; }
+.campana-item strong { color: #183550; font-size: 14px; }
+.campana-item span { font-size: 13px; }
+.campana-item small { color: #7a8a9a; font-size: 12px; }
+.campana-vacia { padding: 16px; color: #5b6d7f; }
+
+@media (max-width: 760px) {
+    .linea-tiempo { grid-template-columns: 1fr; gap: 0; }
+    .paso { grid-template-columns: 30px 1fr; justify-items: start; text-align: left; gap: 10px; padding-bottom: 14px; }
+    .paso::before { top: -14px; left: 13px; width: 3px; height: 28px; }
+    .student-scholarship-grid.con-linea-tiempo .student-scholarship-card { grid-template-columns: 1fr; }
+    .student-scholarship-grid.con-linea-tiempo .scholarship-illustration { height: 80px; min-height: 0; }
+    .barra-fila { grid-template-columns: 1fr auto; }
+    .barra-pista { grid-column: 1 / -1; grid-row: 2; }
+    .barra-fila[data-tooltip]:hover::after, .barra-fila[data-tooltip]:focus-visible::after { left: 0; white-space: normal; }
+    .politica-monto { flex-wrap: wrap; }
+}

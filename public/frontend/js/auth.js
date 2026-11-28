@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { opcionGuia, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, loadView, showMessage } from "./ui.js";
+import { ANIOS_RESIDENCIA, opcionGuia, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, loadView, showMessage } from "./ui.js";
 import { MENSAJE_CEDULA, cedulaValida, normalizarCedula, prefijoCedula } from "./identificacion.js";
 
 export function renderActiveAdmin() {
@@ -16,8 +16,10 @@ export function renderActiveAdmin() {
         if (roleLabel) roleLabel.textContent = api.getRole() === "admin_senior" ? "Administrador Senior" : "Administrador Junior";
         const managerLink = document.querySelector("#admin-managers-link");
         if (managerLink) managerLink.hidden = api.getRole() !== "admin_senior";
-        const juniorWorkLink = document.querySelector("#senior-junior-work-link");
-        if (juniorWorkLink) juniorWorkLink.hidden = api.getRole() !== "admin_senior";
+        for (const id of ["#senior-junior-work-link", "#senior-indicators-link", "#senior-policies-link", "#senior-duplicates-link"]) {
+            const link = document.querySelector(id);
+            if (link) link.hidden = api.getRole() !== "admin_senior";
+        }
         const initials = document.querySelector("#panel-user-initials");
         if (initials) {
             const parts = nombre.trim().split(/\s+/).filter(Boolean);
@@ -87,8 +89,8 @@ export async function renderRegistroCuenta(app) {
         }
         if (identification.prefix === "E") {
             const years = Number(data.anios_residencia);
-            if (!Number.isInteger(years) || years <= 10 || years > 120) {
-                message.innerHTML = showMessage("Para el prefijo E, indique más de 10 años de residencia en Panamá.");
+            if (!Number.isInteger(years) || years < ANIOS_RESIDENCIA || years > 120) {
+                message.innerHTML = showMessage(`Para el prefijo E, indique al menos ${ANIOS_RESIDENCIA} años de residencia en Panamá (política vigente).`);
                 return;
             }
             data.anios_residencia = years;

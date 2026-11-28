@@ -168,6 +168,7 @@ def payment_json(p):
         "id": p.id, "beca_id": p.beca_id, "monto": str(p.monto),
         "fecha_pago": iso(p.fecha_pago), "estado": p.estado,
         "periodo": p.periodo, "referencia_simulacion": p.referencia_simulacion,
+        "politica_version": p.politica_version,
         "fecha_ejecucion_simulada": iso(p.fecha_ejecucion_simulada),
         "cuenta_bancaria": ({"banco": account.banco, "tipo_cuenta": account.tipo_cuenta,
                              "titular": account.titular, "numero_mascara": mask_account_number(account.numero_cuenta)}

@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { escapeHtml, showMessage } from "./ui.js";
+import { balboas, escapeHtml, fechaCorta, showMessage } from "./ui.js";
 import { bancosPanama } from "./bancos-panama.js";
 
 const labels = { borrador: "Borrador incompleto", en_revision: "En revisión", pendiente_aprobacion: "Pendiente de aprobación Senior", aprobada: "Aprobada", rechazada: "Rechazada", requiere_cambios: "Requiere cambios" };
@@ -65,7 +65,9 @@ export async function renderStudentPortal(container, adminView = false, focusedA
             : `
             <section class="student-welcome"><div><p class="student-kicker">Portal estudiantil</p><h2>¡Hola, ${escapeHtml(name)}!</h2><p>${becaActiva ? "Tienes una beca activa." : activeCount ? "Tienes una solicitud activa. Aquí puedes consultar su avance." : "Tu historial de solicitudes de beca está aquí."}</p></div><div class="student-summary-number">${activeCount}<span>${activeCount === 1 ? "activa" : "activas"}</span></div></section>
             <section class="student-applications"><div class="student-section-heading"><div><p class="student-kicker">Tu historial</p><h2>Becas a las que has optado</h2><p>${becaActiva ? "No puedes solicitar otra beca mientras mantengas una activa." : "Solo puedes tener una solicitud activa a la vez. Si es rechazada, podrás optar nuevamente."}</p></div>${!becaActiva && rows[0].estado === "rechazada" ? '<a class="boton-primario" href="#solicitar">Solicitar otra beca</a>' : rows[0].estado === "requiere_cambios" ? '<a class="boton-primario" href="#solicitar">Corregir solicitud</a>' : ""}</div>
-                <div class="student-scholarship-grid">${rows.map(renderStudentCard).join("")}</div></section>`;
+                <div class="student-scholarship-grid con-linea-tiempo">${rows.map(renderStudentCard).join("")}</div></section>
+            <section class="student-applications" id="mis-pagos-resumen"></section>`;
+        if (!adminView) await renderResumenPagos(target.querySelector("#mis-pagos-resumen"));
     } catch (error) {
         target.innerHTML = showMessage(error.message);
     }
@@ -97,10 +99,50 @@ function labelProgram(value) {
     return names[value] || value.replaceAll("_", " ");
 }
 
+const ICONO_PASO = { completado: "&#10003;", actual: "&#9679;", pendiente: "", devuelto: "!", rechazado: "&#10005;" };
+const TEXTO_PASO = { completado: "Completado", actual: "En curso", pendiente: "Pendiente", devuelto: "Devuelta", rechazado: "Rechazada" };
+
+// Línea de tiempo tipo "rastreo de paquete": Enviada → Junior → Senior → Aprobada → Pagada.
+function renderLineaTiempo(linea) {
+    if (!linea?.pasos?.length) return "";
+    return `<ol class="linea-tiempo" aria-label="Avance de la solicitud">${linea.pasos.map((paso) => `
+        <li class="paso paso-${escapeHtml(paso.estado)}">
+            <span class="paso-icono" aria-hidden="true">${ICONO_PASO[paso.estado] || ""}</span>
+            <div class="paso-texto">
+                <strong>${escapeHtml(paso.nombre)}</strong>
+                <span class="visually-hidden">${escapeHtml(TEXTO_PASO[paso.estado] || paso.estado)}</span>
+                ${paso.fecha ? `<small>${escapeHtml(fechaCorta(paso.fecha, true))}</small>` : ""}
+                ${paso.responsable && paso.estado !== "pendiente" ? `<small>${escapeHtml(paso.responsable)}</small>` : ""}
+                ${paso.detalle ? `<small class="paso-detalle">${escapeHtml(paso.detalle)}</small>` : ""}
+                ${paso.motivo ? `<p class="paso-motivo"><strong>Motivo:</strong> ${escapeHtml(paso.motivo)}</p>` : ""}
+            </div>
+        </li>`).join("")}</ol>`;
+}
+
+function renderHistorialEventos(linea) {
+    if (!linea?.eventos?.length) return "";
+    return `<details class="payment-timeline"><summary>Ver historial completo (${linea.eventos.length})</summary><ol>${linea.eventos.map((e) => `<li>${escapeHtml(fechaCorta(e.fecha, true))} · ${escapeHtml(e.nombre)}${e.responsable ? ` · ${escapeHtml(e.responsable)}` : ""}${e.motivo ? ` · ${escapeHtml(e.motivo)}` : ""}${e.politica_version ? ` · política v${Number(e.politica_version)}` : ""}</li>`).join("")}</ol></details>`;
+}
+
 function renderStudentCard(row) {
     const detailsId = `application-details-${Number(row.id)}`;
     const details = `<div class="student-card-details" id="${detailsId}" hidden><p><strong>Fecha:</strong> ${escapeHtml(row.fecha_solicitud || "Sin fecha")}</p><p><strong>Documentos adjuntos:</strong> ${Number(row.documentos?.length || 0)}</p>${row.observaciones_admin ? `<p><strong>Observación:</strong> ${escapeHtml(row.observaciones_admin)}</p>` : "<p>No hay observaciones del administrador.</p>"}${row.estado === "borrador" ? '<a class="boton-secundario" href="#solicitar">Continuar solicitud</a>' : row.estado === "requiere_cambios" ? '<a class="boton-secundario" href="#solicitar">Corregir solicitud</a>' : ""}</div>`;
-    return `<article class="student-scholarship-card"><div class="scholarship-illustration" aria-hidden="true"><span>IFARHU</span><b>${escapeHtml(labelProgram(row.programa_solicitado).slice(0, 1))}</b></div><div class="student-card-body"><h3>${escapeHtml(labelProgram(row.programa_solicitado))}</h3><span class="application-status status-${escapeHtml(row.estado)}">${labels[row.estado] || escapeHtml(row.estado)}</span><div class="student-card-actions"><span class="status-indicator"><i></i> Estado</span><button type="button" class="boton-info" aria-expanded="false" aria-controls="${detailsId}" data-info-toggle="${detailsId}">Información</button></div>${details}</div></article>`;
+    return `<article class="student-scholarship-card"><div class="scholarship-illustration" aria-hidden="true"><span>IFARHU</span><b>${escapeHtml(labelProgram(row.programa_solicitado).slice(0, 1))}</b></div><div class="student-card-body"><h3>${escapeHtml(labelProgram(row.programa_solicitado))}</h3><span class="application-status status-${escapeHtml(row.estado)}">${labels[row.estado] || escapeHtml(row.estado)}</span>${renderLineaTiempo(row.linea_tiempo)}${renderHistorialEventos(row.linea_tiempo)}<div class="student-card-actions"><span class="status-indicator"><i></i> Estado</span><button type="button" class="boton-info" aria-expanded="false" aria-controls="${detailsId}" data-info-toggle="${detailsId}">Información</button></div>${details}</div></article>`;
+}
+
+const ESTADO_PAGO = { pendiente: "Pendiente", pagado_simulado: "Pagado", fallido_simulado: "Fallido", cancelado: "Cancelado" };
+
+async function renderResumenPagos(destino) {
+    if (!destino) return;
+    try {
+        const pagos = await api.pagosEstudiante();
+        if (!pagos.length) { destino.remove(); return; }
+        const pagado = pagos.filter((p) => p.estado === "pagado_simulado").reduce((s, p) => s + Number(p.monto), 0);
+        destino.innerHTML = `<div class="student-section-heading"><div><p class="student-kicker">Transparencia</p><h2>Historial de pagos</h2><p>Has recibido ${balboas(pagado)} en ${pagos.filter((p) => p.estado === "pagado_simulado").length} pago(s).</p></div></div>
+            <div class="tabla-scroll"><table class="tabla-pagos"><thead><tr><th>Periodo</th><th>Monto</th><th>Fecha</th><th>Estado</th><th>Referencia</th></tr></thead><tbody>${pagos.map((p) => `<tr><td>${escapeHtml(p.periodo || "")}</td><td>${escapeHtml(balboas(p.monto))}</td><td>${escapeHtml(fechaCorta(p.fecha_pago))}</td><td><span class="application-status estado-pago-${escapeHtml(p.estado)}">${escapeHtml(ESTADO_PAGO[p.estado] || p.estado)}</span></td><td>${escapeHtml(p.referencia_simulacion || "—")}</td></tr>`).join("")}</tbody></table></div>`;
+    } catch {
+        destino.remove();
+    }
 }
 
 export async function renderStudentProfile(container) {

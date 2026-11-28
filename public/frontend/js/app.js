@@ -8,8 +8,10 @@ import { renderAdministradores } from "./administradores.js";
 import { renderJuniorWork } from "./seguimiento-junior.js";
 import { renderPayments } from "./pagos.js";
 import { renderCertificaciones, renderCertificadoEstudiante } from "./certificaciones.js";
+import { renderDuplicados, renderIndicadores, renderPoliticas, renderTransparenciaPublica } from "./gobierno.js";
+import { iniciarCampana } from "./notificaciones.js";
 import { renderStudentBankAccount } from "./cuenta-bancaria.js";
-import { instalarAvisos, loadView, showMessage } from "./ui.js";
+import { aplicarPolitica, instalarAvisos, loadView, showMessage } from "./ui.js";
 
 const app = document.querySelector("#app");
 instalarAvisos();
@@ -28,6 +30,7 @@ async function renderShell(role) {
     app.dataset.shell = shellKey;
     app.classList.remove("is-vacation-readonly");
     renderActiveAdmin();
+    iniciarCampana();
     const paymentLink = document.querySelector("#senior-payments-link");
     if (paymentLink) paymentLink.hidden = api.getRole() !== "admin_senior";
     if (role !== "student") {
@@ -97,7 +100,10 @@ async function renderPrivateView(view, role) {
         : view === "#administradores" ? "administrators"
         : view === "#revision-junior" ? "junior-work"
         : view === "#pagos" ? "payments"
-        : view === "#certificaciones" ? "certificates" : "home";
+        : view === "#certificaciones" ? "certificates"
+        : view === "#indicadores" ? "indicators"
+        : view === "#politicas" ? "policies"
+        : view === "#duplicados" ? "duplicates" : "home";
     updatePanelNavigation("admin", adminNav, view);
     const editMatch = view.match(/^#editar-estudiante\/(\d+)$/);
     if (view === "#registrar" || editMatch) {
@@ -123,6 +129,12 @@ async function renderPrivateView(view, role) {
         await renderPayments(content);
     } else if (view === "#certificaciones") {
         await renderCertificaciones(content);
+    } else if (view === "#indicadores" && role === "admin_senior") {
+        await renderIndicadores(content);
+    } else if (view === "#politicas" && role === "admin_senior") {
+        await renderPoliticas(content);
+    } else if (view === "#duplicados" && role === "admin_senior") {
+        await renderDuplicados(content);
     } else {
         content.innerHTML = await loadView("views/inicio.html");
         await renderHome();
@@ -141,7 +153,7 @@ function updatePanelNavigation(role, activeItem, view) {
     if (title) {
         const titles = role === "student"
             ? { home: "Inicio", profile: "Mi perfil", apply: "Solicitar beca", "bank-account": "Cuenta bancaria" }
-            : { home: "Resumen", students: "Estudiantes", register: "Registrar estudiante", applications: "Solicitudes", administrators: "Administradores", "junior-work": "Asignar solicitudes", payments: "Pagos simulados", certificates: "Certificaciones migratorias" };
+            : { home: "Resumen", students: "Estudiantes", register: "Registrar estudiante", applications: "Solicitudes", administrators: "Administradores", "junior-work": "Asignar solicitudes", payments: "Pagos simulados", certificates: "Certificaciones migratorias", indicators: "Indicadores", policies: "Políticas y reglas", duplicates: "Alertas de duplicados" };
         title.textContent = view.startsWith("#editar-estudiante/") ? "Actualizar estudiante" : titles[activeItem];
     }
 }
@@ -156,11 +168,15 @@ async function render(view = window.location.hash || "#publico") {
         delete app.dataset.shell;
         if (view === "#registro") return renderRegistroCuenta(app);
         app.innerHTML = await loadView("views/publico.html");
+        renderTransparenciaPublica();
+        // #noticias y #transparencia son secciones de la misma página.
+        const seccion = ["#noticias", "#transparencia"].includes(view) ? document.querySelector(view) : null;
+        seccion?.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
     }
     const role = api.getRole();
     const allowed = role === "student" ? ["#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"]
-        : ["#inicio", "#estudiantes", "#registrar", "#solicitudes", "#certificaciones", ...(role === "admin_senior" ? ["#administradores", "#revision-junior", "#pagos"] : [])];
+        : ["#inicio", "#estudiantes", "#registrar", "#solicitudes", "#certificaciones", ...(role === "admin_senior" ? ["#administradores", "#revision-junior", "#pagos", "#indicadores", "#politicas", "#duplicados"] : [])];
     if (!allowed.includes(view)
         && !/^#solicitudes\/\d+$/.test(view)
         && !/^#editar-estudiante\/\d+$/.test(view)) {
@@ -174,7 +190,7 @@ app.addEventListener("click", (event) => {
     const link = event.target.closest('a[href^="#"]');
     if (!link) return;
     const view = link.getAttribute("href");
-    if (!["#publico", "#login", "#registro", "#inicio", "#estudiantes", "#registrar", "#solicitudes", "#administradores", "#revision-junior", "#pagos", "#certificaciones", "#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"].includes(view)
+    if (!["#publico", "#login", "#registro", "#inicio", "#estudiantes", "#registrar", "#solicitudes", "#administradores", "#revision-junior", "#pagos", "#certificaciones", "#indicadores", "#politicas", "#duplicados", "#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"].includes(view)
         && !/^#solicitudes\/\d+$/.test(view)
         && !/^#editar-estudiante\/\d+$/.test(view)) return;
     event.preventDefault();
@@ -188,4 +204,5 @@ window.addEventListener("auth-expired", () => navigate("#login"));
 if (!window.location.hash) {
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#publico`);
 }
-render(window.location.hash || "#publico");
+// La política vigente se carga antes de dibujar: límites y requisitos salen de ahí.
+api.politicaVigente().then(aplicarPolitica).catch(() => {}).finally(() => render(window.location.hash || "#publico"));

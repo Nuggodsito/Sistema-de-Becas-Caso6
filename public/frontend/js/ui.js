@@ -1,6 +1,33 @@
-// Límite por archivo; debe coincidir con MAX_UPLOAD_MB del backend.
-export const MAX_UPLOAD_MB = window.APP_CONFIG?.maxUploadMb ?? 4;
-export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+// Reglas de la política vigente (pantalla "Políticas y reglas" del Senior).
+// app.js las carga al abrir la página; los módulos que las importan ven el
+// valor actualizado (las exportaciones de ES modules son "vivas").
+export let MAX_UPLOAD_MB = window.APP_CONFIG?.maxUploadMb ?? 4;
+export let MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+export let ANIOS_RESIDENCIA = 11;
+export let POLITICA = null;
+
+export function aplicarPolitica(politica) {
+    POLITICA = politica;
+    const valores = politica?.valores || {};
+    if (Number.isInteger(valores.max_archivo_mb)) {
+        MAX_UPLOAD_MB = valores.max_archivo_mb;
+        MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+    }
+    if (Number.isInteger(valores.anios_residencia_minimos)) ANIOS_RESIDENCIA = valores.anios_residencia_minimos;
+}
+
+// Formato de dinero en balboas.
+export function balboas(valor) {
+    const numero = Number(valor || 0);
+    return "B/. " + numero.toLocaleString("es-PA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function fechaCorta(valor, conHora = false) {
+    if (!valor) return "";
+    const fecha = new Date(valor);
+    if (Number.isNaN(fecha.getTime())) return String(valor);
+    return fecha.toLocaleString("es-PA", conHora ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" });
+}
 
 // Las plantillas HTML se piden una vez por pestaña y luego salen de memoria.
 const plantillas = new Map();
@@ -87,6 +114,17 @@ function revisarMensaje(nodo) {
     }
 }
 
+// Los textos de las pantallas muestran los valores de la política vigente.
+function rellenarReglas(nodo) {
+    if (!(nodo instanceof HTMLElement)) return;
+    nodo.querySelectorAll("[data-anios-residencia]").forEach((el) => { el.textContent = ANIOS_RESIDENCIA; });
+    nodo.querySelectorAll("[data-max-mb]").forEach((el) => { el.textContent = MAX_UPLOAD_MB; });
+    nodo.querySelectorAll("[data-min-residencia]").forEach((el) => {
+        el.min = ANIOS_RESIDENCIA;
+        el.placeholder = `Mínimo ${ANIOS_RESIDENCIA} años`;
+    });
+}
+
 let disparador = null;
 const ocupados = new Set();
 let liberar = null;
@@ -120,7 +158,10 @@ export function instalarAvisos() {
     if (window.__avisosInstalados) return;
     window.__avisosInstalados = true;
     new MutationObserver((cambios) => {
-        for (const cambio of cambios) cambio.addedNodes.forEach(revisarMensaje);
+        for (const cambio of cambios) {
+            cambio.addedNodes.forEach(revisarMensaje);
+            cambio.addedNodes.forEach(rellenarReglas);
+        }
     }).observe(document.body, { childList: true, subtree: true });
 
     document.addEventListener("submit", (event) => {

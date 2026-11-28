@@ -13,14 +13,14 @@
                 </svg>
                 <input id="cedula-cuenta" name="cedula" maxlength="20" inputmode="text" placeholder="8-123-1234 o PE-1234567" autocomplete="off" required>
             </div>
-            <small class="registration-field-help">Ejemplos: 8-123-4567 (provincia 1–13), 8AV-123-456, 2PI-12-345, PE-12-345, N-12-3456 o E-8-123456. Con PE, N, AV o PI no hay límite de residencia. Para E se exige acreditar más de 10 años y adjuntar la certificación migratoria, salvo que ya esté verificada en tu ficha.</small>
+            <small class="registration-field-help">Ejemplos: 8-123-4567 (provincia 1–13), 8AV-123-456, 2PI-12-345, PE-12-345, N-12-3456 o E-8-123456. Con PE, N, AV o PI no hay límite de residencia. Para E se exige acreditar al menos <span data-anios-residencia>11</span> años y adjuntar la certificación migratoria, salvo que ya esté verificada en tu ficha.</small>
         </div>
         <div id="residencia-e-cuenta" class="registration-migration" hidden>
             <strong>Requisito migratorio para documentos con prefijo E</strong>
-            <p>Indica más de 10 años de residencia en Panamá y adjunta la certificación del Servicio Nacional de Migración. Si ya fue verificada en tu ficha, no necesitas cargarla otra vez.</p>
+            <p>Indica al menos <span data-anios-residencia>11</span> años de residencia en Panamá y adjunta la certificación del Servicio Nacional de Migración. Si ya fue verificada en tu ficha, no necesitas cargarla otra vez.</p>
             <label for="anios-residencia-cuenta">Años de residencia en Panamá</label>
-            <input id="anios-residencia-cuenta" name="anios_residencia" type="number" min="11" max="120" step="1" placeholder="Mínimo 11 años">
-            <label for="certificacion-cuenta">Certificación migratoria (PDF, JPG o PNG; máximo 4 MB)</label>
+            <input id="anios-residencia-cuenta" name="anios_residencia" type="number" min="11" max="120" step="1" placeholder="Mínimo 11 años" data-min-residencia>
+            <label for="certificacion-cuenta">Certificación migratoria (PDF, JPG o PNG; máximo <span data-max-mb>4</span> MB)</label>
             <input id="certificacion-cuenta" name="constancia_migratoria" type="file" accept=".pdf,.png,.jpg,.jpeg">
         </div>
         <div class="form-group">
