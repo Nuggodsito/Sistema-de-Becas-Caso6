@@ -328,3 +328,29 @@ acción `exportacion`, incluyendo los filtros aplicados y la cantidad de
 registros exportados. Los campos sensibles (contraseñas, números de cuenta y
 rutas privadas de archivos) también se excluyen del PDF y de la respuesta de
 consulta, incluidos los valores almacenados en registros previos.
+
+## Sprint 10
+
+Desde el Sprint 10 el frontend llama a la API en el mismo dominio con el prefijo `/api` (por ejemplo `/api/auth/login`); las rutas sin prefijo siguen funcionando.
+
+### Asignación sin sedes
+
+- `GET /solicitudes` (admin): un Senior ve todas; un Junior ve las que no están en revisión y las que tiene asignadas.
+- `GET /solicitudes/en-revision` (Senior): solicitudes en revisión, primero las sin asignar, con `revisores_disponibles` (todos los Juniors que no están de vacaciones).
+- `PATCH /solicitudes/<id>/junior` (Senior) `{"junior_id": 5, "motivo": "opcional"}`: asigna o reasigna. `409` si el Junior está de vacaciones.
+- `PATCH /solicitudes/<id>` (Senior) `{"estado": "aprobada" | "rechazada"}`: cualquier Senior decide; queda registrado quién.
+
+### HU-45 Certificación migratoria
+
+- `GET /certificaciones-migratorias?estado=pendiente|verificado|rechazado|todas` (admin).
+- `PATCH /certificaciones-migratorias/<id>` (Junior) `{"decision": "aprobar" | "rechazar", "motivo": "..."}`. Rechazar exige motivo (5 a 500 caracteres). Queda en la auditoría como `aprobacion` o `rechazo`.
+- `GET /estudiante/certificacion-migratoria` (estudiante): estado y motivo de su última certificación.
+- `POST /estudiante/certificacion-migratoria` (estudiante, `multipart/form-data`, campo `archivo`): sube una nueva si no tiene una pendiente ni verificada.
+
+### HU-48 Bloqueo por intentos
+
+`POST /auth/login` responde `401` con los intentos que quedan y `429` cuando la cuenta está bloqueada (5 fallos seguidos → 15 minutos). El conteo es por cuenta (usuario, correo o cédula suman al mismo). El bloqueo queda en la auditoría con la acción `bloqueo_sesion`.
+
+### HU-49 Respaldo
+
+`GET /administradores/respaldo` (Senior): descarga `respaldo_AAAAMMDD_HHMMSS.sql` con todos los datos. Queda en la auditoría como `exportacion`.

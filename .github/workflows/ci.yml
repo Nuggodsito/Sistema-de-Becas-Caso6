@@ -1,0 +1,116 @@
+# HU-47: en cada push corre todas las pruebas; si pasan y el push es a main,
+# publica en Vercel. Si alguna prueba falla, la publicación no se ejecuta.
+name: CI y publicación
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: robot-test
+          POSTGRES_USER: robot
+          POSTGRES_PASSWORD: robot-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U robot -d robot-test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PYTHONPATH: .
+      DATABASE_URL: postgresql+psycopg2://robot:robot-ci-only@127.0.0.1:5432/robot-test
+      SECRET_KEY: github-actions-test-only-secret
+      STORAGE_BACKEND: local
+      API_BASE_URL: http://127.0.0.1:5000
+      FRONTEND_BASE_URL: http://127.0.0.1:5000
+      ROBOT_ADMIN_USER: robot-senior
+      ROBOT_ADMIN_PASSWORD: robot-ci-admin-password
+      ROBOT_STUDENT_USER: robot-student-3@example.test
+      ROBOT_STUDENT_PASSWORD: robot-ci-student-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Instalar dependencias y Robot Framework
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt robotframework robotframework-requests robotframework-browser
+          rfbrowser init chromium --with-deps
+      - name: Pruebas unitarias (unittest)
+        run: python -m unittest discover -s tests -t . -v
+      - name: Preparar la base temporal robot-test
+        run: python tests/prepare_robot_db.py
+      - name: Levantar la app (API y sitio en el mismo servidor)
+        run: |
+          python -m flask --app app run --host 127.0.0.1 --port 5000 > flask.log 2>&1 &
+          for intento in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:5000/health; then exit 0; fi
+            sleep 2
+          done
+          cat flask.log
+          exit 1
+      - name: Robot Framework - API
+        run: python -m robot --outputdir results/robot-api tests/robot/
+      - name: Robot Framework - navegador (HU-46 y sitio público)
+        run: python -m robot --outputdir results/robot-ui tests/robot-ui/
+      - name: Respaldo y restauración en una base vacía (HU-49)
+        run: python tests/verificar_respaldo_ci.py
+      - name: Guardar reportes y capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-pruebas
+          path: |
+            results/
+            flask.log
+          if-no-files-found: ignore
+
+  publicar:
+    needs: pruebas
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Identificadores del proyecto de Vercel (no son secretos).
+      VERCEL_ORG_ID: team_1J1vC1n6NGZnscCprTXuYuu9
+      VERCEL_PROJECT_ID: prj_qX0BuFJXi0Xd16Pfnwub8AR8CJqj
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Comprobar el token de Vercel
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Falta el secreto VERCEL_TOKEN en GitHub (ver DESPLIEGUE.md)."
+            exit 1
+          fi
+      - name: Publicar en Vercel
+        # Se borra .git para que Vercel no bloquee el despliegue por el autor
+        # del commit (no es miembro del equipo de Vercel).
+        run: |
+          rm -rf .git
+          npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
