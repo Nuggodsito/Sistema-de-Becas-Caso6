@@ -1,0 +1,46 @@
+<div class="encabezado-pagina">
+    <h2>Administradores</h2>
+    <p>Las ausencias y la activacion o inactivacion de cuentas se limitan a la oficina del Senior.</p>
+</div>
+<div id="admin-management-message" aria-live="polite"></div>
+<div class="tarjeta-formulario">
+    <form id="admin-create-form" novalidate>
+        <h3>Registrar administrador</h3>
+        <div class="fila-campos">
+            <div class="grupo-campo"><label for="admin-full-name">Nombre completo</label><input id="admin-full-name" name="nombre_completo" maxlength="150" required></div>
+            <div class="grupo-campo"><label for="admin-username">Usuario</label><input id="admin-username" name="usuario" minlength="3" maxlength="50" pattern="[A-Za-z0-9_.-]+" autocomplete="username" required></div>
+        </div>
+        <div class="fila-campos">
+            <div class="grupo-campo"><label for="admin-email">Correo</label><input id="admin-email" name="correo" type="email" maxlength="150" autocomplete="email" required></div>
+            <div class="grupo-campo"><label for="admin-password">Contraseña temporal</label><input id="admin-password" name="contrasena" type="password" minlength="12" autocomplete="new-password" required><small>Mínimo 12 caracteres. Debe entregarse al administrador por un canal seguro.</small></div>
+        </div>
+        <div class="fila-campos">
+            <div class="grupo-campo"><label for="admin-role">Rol</label><select id="admin-role" name="rol" required><option value="junior">Administrador Junior</option><option value="senior">Administrador Senior</option></select></div>
+            <div class="grupo-campo"><label for="admin-office">Centro de atención asignado</label><select id="admin-office" name="centro_atencion_id" required><option value="">Cargando centros...</option></select></div>
+        </div>
+        <div class="grupo-campo"><label for="admin-scope">Alcance de acceso</label><select id="admin-scope" name="alcance" required><option value="centro">Solo el centro asignado</option><option value="provincia">Todos los centros de su provincia</option></select></div>
+        <button type="submit" class="boton-primario">Crear administrador</button>
+    </form>
+</div>
+<section class="tarjeta-formulario admin-accounts-card">
+    <div class="admin-accounts-heading"><div><h3>Disponibilidad y vacaciones</h3><p>Programa ausencias de los revisores. Al comenzar, sus solicitudes abiertas pasan automáticamente a la persona elegible con menor carga.</p></div></div>
+    <div id="admin-availability-message" aria-live="polite"></div>
+    <form id="admin-vacation-form" class="vacation-form" novalidate>
+        <div class="fila-campos">
+            <div class="grupo-campo"><label for="vacation-reviewer">Revisor</label><select id="vacation-reviewer" name="administrador_id" required><option value="">Cargando revisores...</option></select></div>
+            <div class="grupo-campo"><label for="vacation-reason">Motivo (opcional)</label><input id="vacation-reason" name="motivo" maxlength="500" placeholder="Vacaciones"></div>
+        </div>
+        <div class="fila-campos">
+            <div class="grupo-campo"><label for="vacation-start">Desde</label><input id="vacation-start" name="fecha_inicio" type="date" required></div>
+            <div class="grupo-campo"><label for="vacation-end">Hasta</label><input id="vacation-end" name="fecha_fin" type="date" required></div>
+        </div>
+        <button type="submit" class="boton-primario">Programar vacaciones</button>
+    </form>
+    <div id="admin-absences-list" aria-live="polite">Cargando ausencias...</div>
+</section>
+<section class="tarjeta-formulario admin-accounts-card">
+    <div class="admin-accounts-heading">
+        <div><h3>Cuentas administrativas</h3><p>Administradores registrados y su ámbito de atención.</p></div>
+    </div>
+    <div id="admin-accounts-list" aria-live="polite">Cargando administradores...</div>
+</section>

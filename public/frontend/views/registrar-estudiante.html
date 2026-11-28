@@ -1,0 +1,431 @@
+<div class="encabezado-pagina">
+    <h2 id="register-title">Registrar estudiante</h2>
+    <p id="register-description">Complete la información del estudiante y adjunte los documentos solicitados para su programa.</p>
+    <p class="nota-requisitos">Los requisitos dependen del programa y de la convocatoria vigente. Consulte los <a href="https://www.ifarhu.gob.pa/recepcion-de-documentos-de-estudiantes-preseleccionados-2026/" target="_blank" rel="noopener noreferrer">documentos oficiales de IFARHU para 2026</a>.</p>
+</div>
+<div id="register-message" aria-live="polite"></div>
+
+<div class="tarjeta-formulario">
+    <form id="student-form" novalidate>
+        <section class="seccion-registro" aria-labelledby="programa-beca-heading">
+            <h3 id="programa-beca-heading">1. Selecciona el programa de beca</h3>
+            <p>El formulario mostrará los datos y documentos relacionados con tu selección. La disponibilidad y los requisitos finales dependen de cada convocatoria vigente.</p>
+            <div class="grupo-campo">
+                <label for="programa_solicitado">Tipo de beca o apoyo</label>
+                <select id="programa_solicitado" name="programa_solicitado" required>
+                    <option value="">Selecciona un programa</option>
+                    <optgroup label="Becas nacionales">
+                        <option value="concurso_primaria">Concurso General — Primaria</option>
+                        <option value="concurso_premedia_media">Concurso General — Premedia y Media</option>
+                        <option value="concurso_primer_ingreso">Concurso General — Universidad, primer ingreso</option>
+                        <option value="concurso_continuacion">Concurso General — Universidad, continuación</option>
+                        <option value="concurso_postgrado">Concurso General — Postgrado / Maestría</option>
+                        <option value="puesto_distinguido">Puesto distinguido</option>
+                        <option value="exoneracion">Exoneración de impuesto de inmueble</option>
+                        <option value="deporte">Beca deportiva</option>
+                        <option value="bellas_artes">Bellas artes</option>
+                        <option value="cultura">Área cultural</option>
+                        <option value="pase_u">PASE-U</option>
+                    </optgroup>
+                    <optgroup label="Apoyos y situaciones especiales">
+                        <option value="socioeconomico">Asistencia socioeconómica</option>
+                        <option value="discapacidad">Apoyo por discapacidad</option>
+                        <option value="vulnerabilidad">Vulnerabilidad / pobreza</option>
+                        <option value="corregimiento">Apoyo por corregimiento</option>
+                        <option value="trabajo_infantil">Erradicación del trabajo infantil</option>
+                    </optgroup>
+                    <optgroup label="Becas internacionales">
+                        <option value="internacional">Beca internacional</option>
+                    </optgroup>
+                </select>
+            </div>
+            <p id="programa-ayuda" class="campo-ayuda" aria-live="polite">Selecciona una opción para ver el formulario correspondiente.</p>
+        </section>
+        <div id="application-fields" hidden>
+        <section id="existing-documents-section" class="seccion-registro" hidden>
+            <h3>Documentos guardados</h3>
+            <p>Puede reemplazar o quitar documentos vinculados a este estudiante.</p>
+            <div id="existing-documents-list"></div>
+            <div id="existing-documents-message" aria-live="polite"></div>
+        </section>
+        <section class="seccion-registro" aria-labelledby="identidad-heading">
+            <h3 id="identidad-heading">1. Datos de identidad</h3>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="nombre">Nombre</label>
+                    <input type="text" id="nombre" name="nombre" maxlength="100" autocomplete="given-name" required>
+                </div>
+                <div class="grupo-campo">
+                    <label for="apellido">Apellido</label>
+                    <input type="text" id="apellido" name="apellido" maxlength="100" autocomplete="family-name" required>
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="fecha_nacimiento">Fecha de nacimiento</label>
+                    <input type="date" id="fecha_nacimiento" name="fecha_nacimiento" required>
+                </div>
+                <div class="grupo-campo">
+                    <label for="sexo">Sexo</label>
+                    <select id="sexo" name="sexo" required>
+                        <option value="">Seleccione</option>
+                        <option value="femenino">Femenino</option>
+                        <option value="masculino">Masculino</option>
+                        <option value="otro">Otro</option>
+                        <option value="no_indica">Prefiero no indicar</option>
+                    </select>
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="tipo_identificacion">Tipo de identificación</label>
+                    <select id="tipo_identificacion" name="tipo_identificacion" required>
+                        <option value="">Seleccione</option>
+                        <option value="cedula_juvenil">Cédula juvenil</option>
+                        <option value="certificado_nacimiento">Certificado de nacimiento</option>
+                        <option value="cedula">Cédula de identidad personal</option>
+                        <option value="pasaporte">Pasaporte</option>
+                    </select>
+                </div>
+                <div class="grupo-campo">
+                    <label for="cedula">Número de identificación</label>
+                    <input type="text" id="cedula" name="cedula" maxlength="20" autocomplete="off" required>
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="nacionalidad">Nacionalidad</label>
+                    <select id="nacionalidad" name="nacionalidad" required>
+                        <option value="">Seleccione</option>
+                        <option value="panamena">Panameña</option>
+                        <option value="extranjera">Otra nacionalidad</option>
+                    </select>
+                </div>
+                <div class="grupo-campo">
+                    <label for="correo">Correo electrónico</label>
+                    <input type="email" id="correo" name="correo" maxlength="150" autocomplete="email">
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="telefono">Teléfono</label>
+                    <input type="tel" id="telefono" name="telefono" maxlength="20" autocomplete="tel">
+                </div>
+                <div class="grupo-campo">
+                    <label for="provincia">Provincia de residencia</label>
+                    <select id="provincia" name="provincia" required>
+                        <option value="">Seleccione una provincia</option>
+                        <option value="bocas_del_toro">Bocas del Toro</option>
+                        <option value="cocle">Coclé</option>
+                        <option value="colon">Colón</option>
+                        <option value="chiriqui">Chiriquí</option>
+                        <option value="darien">Darién</option>
+                        <option value="herrera">Herrera</option>
+                        <option value="los_santos">Los Santos</option>
+                        <option value="panama">Panamá</option>
+                        <option value="panama_oeste">Panamá Oeste</option>
+                        <option value="veraguas">Veraguas</option>
+                        <option value="guna_yala">Comarca Guna Yala</option>
+                        <option value="embera_wounaan">Comarca Emberá-Wounaan</option>
+                        <option value="ngabe_bugle">Comarca Ngäbe-Buglé</option>
+                    </select>
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="centro_atencion_id">Centro IFARHU que atiende al estudiante</label>
+                    <select id="centro_atencion_id" name="centro_atencion_id" required>
+                        <option value="">Cargando centros de atención...</option>
+                    </select>
+                    <small>Este centro determina la oficina que revisará la solicitud.</small>
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo conditional" id="residencia-section" hidden>
+                    <label for="anios_residencia">Años de residencia en Panamá</label>
+                    <input type="number" id="anios_residencia" name="anios_residencia" min="0" max="120" step="1">
+                    <small>Si el programa lo exige, adjunte la certificación migratoria.</small>
+                </div>
+            </div>
+
+            <div class="documentos-registro">
+                <h4>Documentos de identidad</h4>
+                <div class="upload-card" data-upload-card="identificacion_estudiante">
+                    <div><strong>Identificación del estudiante</strong><small>Cédula juvenil, certificado de nacimiento, cédula o pasaporte. PDF, JPG o PNG; máximo 4 MB por archivo.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                    <input class="input-archivo" id="archivo-identificacion" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                    <button class="boton-subir-archivo" type="button" data-file-target="archivo-identificacion">Subir archivos</button>
+                </div>
+                <div class="upload-card" data-upload-card="foto_carne">
+                    <div><strong>Fotografía tamaño carné</strong><small>Imagen reciente en formato JPG o PNG.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                    <input class="input-archivo" id="archivo-foto" type="file" accept=".png,.jpg,.jpeg" hidden>
+                    <button class="boton-subir-archivo" type="button" data-file-target="archivo-foto">Subir archivo</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="seccion-registro conditional" id="representante-section" aria-labelledby="representante-heading" hidden>
+            <h3 id="representante-heading">2. Representante legal</h3>
+            <p>Completar para estudiantes menores de edad.</p>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="representante_nombre">Nombre completo del padre, madre o tutor</label>
+                    <input type="text" id="representante_nombre" name="representante_nombre" maxlength="150">
+                </div>
+                <div class="grupo-campo">
+                    <label for="representante_cedula">Cédula del representante</label>
+                    <input type="text" id="representante_cedula" name="representante_cedula" maxlength="20">
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="representante_parentesco">Parentesco o relación</label>
+                    <input type="text" id="representante_parentesco" name="representante_parentesco" maxlength="60">
+                </div>
+                <div class="grupo-campo">
+                    <label for="representante_telefono">Teléfono del representante</label>
+                    <input type="tel" id="representante_telefono" name="representante_telefono" maxlength="20">
+                </div>
+            </div>
+            <div class="upload-card" data-upload-card="identificacion_representante">
+                <div><strong>Identificación del representante</strong><small>Copia de la cédula del padre, madre o tutor. PDF, JPG o PNG.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                <input class="input-archivo" id="archivo-representante" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                <button class="boton-subir-archivo" type="button" data-file-target="archivo-representante">Subir archivos</button>
+            </div>
+        </section>
+
+        <section class="seccion-registro conditional" id="extranjero-section" aria-labelledby="extranjero-heading" hidden>
+            <h3 id="extranjero-heading">Estatus migratorio</h3>
+            <p>Complete esta sección si el estudiante es extranjero y el programa solicita acreditar residencia en Panamá.</p>
+            <div class="grupo-campo grupo-campo-corto">
+                <label for="pais_origen">País de nacionalidad</label>
+                <input type="text" id="pais_origen" name="pais_origen" maxlength="60">
+            </div>
+            <div class="upload-card" data-upload-card="constancia_migratoria">
+                <div><strong>Certificación del Servicio Nacional de Migración</strong><small>Adjunte el documento requerido por el programa. PDF, JPG o PNG.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                <input class="input-archivo" id="archivo-migracion" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                <button class="boton-subir-archivo" type="button" data-file-target="archivo-migracion">Subir archivos</button>
+            </div>
+        </section>
+
+        <section class="seccion-registro" aria-labelledby="academico-heading">
+            <h3 id="academico-heading">3. Información académica</h3>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="nivel_educativo">Nivel educativo</label>
+                    <select id="nivel_educativo" name="nivel_educativo" required>
+                        <option value="">Seleccione</option>
+                        <option value="primaria">Primaria</option>
+                        <option value="premedia">Premedia</option>
+                        <option value="media">Media</option>
+                        <option value="tecnico">Técnico</option>
+                        <option value="licenciatura">Licenciatura</option>
+                        <option value="maestria">Maestría</option>
+                        <option value="doctorado">Doctorado</option>
+                    </select>
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo campo-autocompletar">
+                    <label for="universidad_busqueda">Centro educativo</label>
+                    <input type="text" id="universidad_busqueda" name="centro_educativo" placeholder="Seleccione una sugerencia o escriba el nombre del centro" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lista-sugerencias" required>
+                    <input type="hidden" id="universidad_id" name="universidad_id">
+                    <ul class="lista-sugerencias" id="lista-sugerencias" role="listbox"></ul>
+                    <small>Enfoca el campo para ver centros registrados o escribe para filtrar. Si no aparece, puedes escribir el nombre completo.</small>
+                </div>
+                <div class="grupo-campo">
+                    <label for="tipo_centro">Tipo de centro</label>
+                    <select id="tipo_centro" name="tipo_centro">
+                        <option value="">Seleccione</option>
+                        <option value="publica">Público</option>
+                        <option value="privada">Privado</option>
+                    </select>
+                </div>
+            </div>
+            <div class="fila-campos conditional" id="universidad-fields" hidden>
+                <div class="grupo-campo">
+                    <label for="carrera">Carrera o programa de estudios</label>
+                    <input type="text" id="carrera" name="carrera" maxlength="150">
+                </div>
+                <div class="grupo-campo">
+                    <label for="tipo_carrera">Situación universitaria</label>
+                    <select id="tipo_carrera" name="tipo_carrera">
+                        <option value="">Seleccione</option>
+                        <option value="primer_ingreso">Inicio / primer ingreso</option>
+                        <option value="continuacion">Continuación de carrera</option>
+                    </select>
+                </div>
+            </div>
+            <div class="fila-campos conditional" id="escolar-fields" hidden>
+                <div class="grupo-campo">
+                    <label for="promedio_academico">Promedio académico (escala de 0 a 5)</label>
+                    <input type="number" id="promedio_academico" name="promedio_academico" min="0" max="5" step="0.01">
+                </div>
+                <div class="grupo-campo campo-ayuda">
+                    <p id="referencia-academica">Ingrese el promedio indicado en el boletín oficial.</p>
+                </div>
+            </div>
+            <div class="fila-campos conditional" id="indice-fields" hidden>
+                <div class="grupo-campo">
+                    <label for="indice_academico">Índice académico (si aplica, escala de 0 a 3)</label>
+                    <input type="number" id="indice_academico" name="indice_academico" min="0" max="3" step="0.01">
+                </div>
+                <div class="grupo-campo campo-ayuda">
+                    <p id="referencia-indice">Para educación superior, ingrese el índice que aparece en los créditos oficiales.</p>
+                </div>
+            </div>
+
+            <div class="documentos-registro conditional" id="boletin-section" hidden>
+                <div class="upload-card" data-upload-card="boletin_calificaciones">
+                    <div><strong>Boletín de calificaciones</strong><small>Documento oficial del año anterior, con firma o sello si el programa lo requiere.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                    <input class="input-archivo" id="archivo-boletin" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                    <button class="boton-subir-archivo" type="button" data-file-target="archivo-boletin">Subir archivos</button>
+                </div>
+            </div>
+            <div class="documentos-registro conditional" id="universidad-docs-section" hidden>
+                <div class="upload-card" data-upload-card="creditos_academicos">
+                    <div><strong>Créditos académicos oficiales</strong><small>Completos, firmados/sellados o con código QR, según corresponda.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                    <input class="input-archivo" id="archivo-creditos" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                    <button class="boton-subir-archivo" type="button" data-file-target="archivo-creditos">Subir archivos</button>
+                </div>
+            </div>
+            <div class="documentos-registro conditional" id="matricula-section" hidden>
+                <div class="upload-card" data-upload-card="comprobante_matricula">
+                    <div><strong>Recibo o certificación de matrícula</strong><small>Vigente para el período académico que corresponda.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                    <input class="input-archivo" id="archivo-matricula" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                    <button class="boton-subir-archivo" type="button" data-file-target="archivo-matricula">Subir archivos</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="seccion-registro" id="socioeconomico-form-section" aria-labelledby="socioeconomico-heading" hidden>
+            <h3 id="socioeconomico-heading">4. Información socioeconómica</h3>
+            <p>Estos datos apoyan la revisión del expediente; complete solo lo que corresponda al programa.</p>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="ingreso_familiar">Ingreso mensual aproximado del hogar (B/.)</label>
+                    <input type="number" id="ingreso_familiar" name="ingreso_familiar" min="0" step="0.01">
+                </div>
+                <div class="grupo-campo">
+                    <label for="personas_hogar">Personas que viven en el hogar</label>
+                    <input type="number" id="personas_hogar" name="personas_hogar" min="1" max="50" step="1">
+                </div>
+            </div>
+            <div class="upload-card" data-upload-card="declaracion_socioeconomica">
+                <div><strong>Declaración jurada socioeconómica</strong><small>Adjúntela si fue solicitada para el programa.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                <input class="input-archivo" id="archivo-declaracion" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                <button class="boton-subir-archivo" type="button" data-file-target="archivo-declaracion">Subir archivos</button>
+            </div>
+        </section>
+
+        <section class="seccion-registro" id="condiciones-section" aria-labelledby="condiciones-heading" hidden>
+            <h3 id="condiciones-heading">5. Condiciones especiales</h3>
+            <div class="grupo-campo grupo-campo-corto">
+                <label for="tiene_discapacidad">¿Tiene alguna discapacidad?</label>
+                <select id="tiene_discapacidad" name="tiene_discapacidad">
+                    <option value="no">No</option>
+                    <option value="si">Sí</option>
+                </select>
+            </div>
+            <div class="conditional" id="discapacidad-section" hidden>
+                <div class="grupo-campo">
+                    <label for="detalle_discapacidad">Describa la discapacidad</label>
+                    <textarea id="detalle_discapacidad" name="detalle_discapacidad" rows="3" maxlength="500"></textarea>
+                </div>
+                <div class="upload-card" id="discapacidad-upload-card" data-upload-card="formulario_discapacidad">
+                    <div><strong>Formulario o certificación de discapacidad</strong><small>Adjunte el formulario y la certificación médica requeridos por el programa.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                    <input class="input-archivo" id="archivo-discapacidad" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                    <button class="boton-subir-archivo" type="button" data-file-target="archivo-discapacidad">Subir archivos</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="seccion-registro" id="financiero-section" aria-labelledby="financiero-heading" hidden>
+            <h3 id="financiero-heading">6. Información financiera</h3>
+            <p>La cuenta debe pertenecer al estudiante. Complete estos datos solo si el programa gestionará pagos por vía bancaria.</p>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="banco">Banco</label>
+                    <input type="text" id="banco" name="banco" maxlength="100">
+                </div>
+                <div class="grupo-campo">
+                    <label for="tipo_cuenta">Tipo de cuenta</label>
+                    <select id="tipo_cuenta" name="tipo_cuenta">
+                        <option value="">Seleccione</option>
+                        <option value="ahorro">Ahorro</option>
+                        <option value="corriente">Corriente</option>
+                        <option value="tarjeta">Tarjeta / billetera electrónica</option>
+                        <option value="otro">Otro</option>
+                    </select>
+                </div>
+            </div>
+            <div class="fila-campos">
+                <div class="grupo-campo">
+                    <label for="numero_cuenta">Número de cuenta o referencia</label>
+                    <input type="text" id="numero_cuenta" name="numero_cuenta" maxlength="50" autocomplete="off">
+                </div>
+                <div class="grupo-campo">
+                    <label for="titular_cuenta">Titular de la cuenta</label>
+                    <input type="text" id="titular_cuenta" name="titular_cuenta" maxlength="150">
+                </div>
+            </div>
+            <div class="upload-card" data-upload-card="certificacion_bancaria">
+                <div><strong>Certificación o constancia bancaria</strong><small>Opcional. PDF, JPG o PNG.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                <input class="input-archivo" id="archivo-banco" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                <button class="boton-subir-archivo" type="button" data-file-target="archivo-banco">Subir archivos</button>
+            </div>
+        </section>
+
+        <section class="seccion-registro" id="otros-section" aria-labelledby="otros-heading" hidden>
+            <h3 id="otros-heading">7. Otros documentos</h3>
+            <div class="upload-card" data-upload-card="otro_documento">
+                <div><strong>Documento adicional</strong><small>Adjunte archivos complementarios que el programa haya solicitado.</small><span class="archivo-seleccionado">No se han seleccionado archivos.</span></div>
+                <input class="input-archivo" id="archivo-otros" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple hidden>
+                <button class="boton-subir-archivo" type="button" data-file-target="archivo-otros">Subir archivos</button>
+            </div>
+        </section>
+
+        <section class="seccion-registro" id="program-specific-section" hidden aria-labelledby="program-specific-heading">
+            <h3 id="program-specific-heading">Información adicional del programa</h3>
+            <div class="fila-campos">
+                <div class="grupo-campo conditional" id="pais-destino-field" hidden>
+                    <label for="pais_destino">País donde estudiarás</label>
+                    <input type="text" id="pais_destino" maxlength="100" autocomplete="country-name">
+                </div>
+                <div class="grupo-campo conditional" id="modalidad-beca-field" hidden>
+                    <label for="modalidad_internacional">Modalidad de beca internacional</label>
+                    <select id="modalidad_internacional">
+                        <option value="">Selecciona una modalidad</option>
+                        <option value="completa">Completa</option>
+                        <option value="parcial">Parcial</option>
+                        <option value="cupo">Cupo universitario</option>
+                        <option value="ayuda">Ayuda económica</option>
+                        <option value="corta_duracion">Curso de corta duración</option>
+                        <option value="larga_duracion">Curso de larga duración / postgrado</option>
+                        <option value="licenciatura">Licenciatura</option>
+                        <option value="ingles">Curso de inglés</option>
+                    </select>
+                </div>
+                <div class="grupo-campo conditional" id="institucion-destino-field" hidden>
+                    <label for="institucion_destino">Universidad o institución de destino</label>
+                    <input type="text" id="institucion_destino" maxlength="200">
+                </div>
+                <div class="grupo-campo conditional" id="logro-field" hidden>
+                    <label for="detalle_logro">Logro, mérito o disciplina</label>
+                    <input type="text" id="detalle_logro" maxlength="200">
+                </div>
+                <div class="grupo-campo conditional" id="convocatoria-field" hidden>
+                    <label for="detalle_convocatoria">Convocatoria / curso / programa al que aplicas</label>
+                    <input type="text" id="detalle_convocatoria" maxlength="200">
+                </div>
+            </div>
+        </section>
+
+        <div class="acciones-formulario">
+            <button type="button" class="boton-secundario" id="guardar-borrador" hidden>Guardar borrador</button>
+            <button type="submit" class="boton-primario" id="registrar-estudiante">Registrar estudiante y documentos</button>
+            <a href="#estudiantes" class="boton-secundario">Cancelar</a>
+        </div>
+        <p class="nota-privacidad">Los archivos se asociarán al expediente creado. No adjunte información que el trámite no solicite.</p>
+        </div>
+    </form>
+</div>

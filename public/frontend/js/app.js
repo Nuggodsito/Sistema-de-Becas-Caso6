@@ -1,0 +1,173 @@
+import { api } from "./api.js";
+import { renderActiveAdmin, renderRegistroCuenta } from "./auth.js?v=20261118g";
+import { renderHome } from "./inicio.js?v=20261118e";
+import { renderStudents } from "./estudiantes.js";
+import { renderRegister } from "./registrar-estudiante.js";
+import { renderStudentPortal, renderStudentProfile } from "./portal-estudiante.js";
+import { renderAdministradores } from "./administradores.js";
+import { renderJuniorWork } from "./seguimiento-junior.js";
+import { renderPayments } from "./pagos.js";
+import { renderStudentBankAccount } from "./cuenta-bancaria.js";
+import { loadView, showMessage } from "./ui.js";
+
+const app = document.querySelector("#app");
+
+function navigate(view) {
+    if (window.location.hash !== view) window.history.pushState(null, "", view);
+    render(view);
+}
+
+async function renderShell(role) {
+    app.innerHTML = await loadView(role === "student" ? "views/shell-estudiante.html" : "views/shell.html");
+    app.classList.remove("is-vacation-readonly");
+    renderActiveAdmin();
+    const paymentLink = document.querySelector("#senior-payments-link");
+    if (paymentLink) paymentLink.hidden = api.getRole() !== "admin_senior";
+    if (role !== "student") {
+        const banner = document.querySelector("#availability-banner");
+        try {
+            const availability = await api.miDisponibilidad();
+            if (availability.acceso_limitado) {
+                app.classList.add("is-vacation-readonly");
+                banner.textContent = availability.mensaje;
+                banner.hidden = false;
+            }
+        } catch (error) {
+            if (error.status === 403) {
+                banner.textContent = error.message;
+                banner.hidden = false;
+            }
+        }
+    }
+    document.querySelector("#logout-button").addEventListener("click", () => {
+        api.clearSession();
+        navigate("#publico");
+    });
+}
+
+async function renderPrivateView(view, role) {
+    await renderShell(role);
+    const content = document.querySelector("#view-content");
+    if (role === "student") {
+        const activeNav = view === "#perfil-estudiante" ? "profile" : view === "#solicitar" ? "apply" : view === "#cuenta-bancaria" ? "bank-account" : "home";
+        updatePanelNavigation("student", activeNav, view);
+        if (view === "#solicitar") {
+            let applications;
+            try {
+                applications = await api.misSolicitudes();
+            } catch (error) {
+                content.innerHTML = `<h2>Solicitar beca</h2>${showMessage(`No se pudo consultar el estado de tus solicitudes: ${error.message}. Verifica que el backend esté encendido y vuelve a intentarlo.`)}`;
+                return;
+            }
+            const latest = applications[0];
+            if (latest && !["rechazada", "borrador", "requiere_cambios"].includes(latest.estado)) {
+                content.innerHTML = '<div class="student-welcome"><h2>Tu solicitud está en proceso</h2><p>Solo puedes mantener una solicitud activa a la vez. Si el IFARHU la rechaza, podrás presentar otra solicitud.</p></div>';
+                await renderStudentPortal(content);
+                return;
+            }
+            content.innerHTML = await loadView("views/registrar-estudiante.html");
+            await renderRegister(null, true);
+        } else if (view === "#cuenta-bancaria") {
+            await renderStudentBankAccount(content);
+        } else if (view === "#perfil-estudiante") {
+            content.innerHTML = '<div class="student-welcome"><h2>Mi perfil</h2><p>Cargando tus datos...</p></div>';
+            await renderStudentProfile(content);
+        } else {
+            await renderStudentPortal(content);
+        }
+        return;
+    }
+    const solicitationMatch = view.match(/^#solicitudes(?:\/(\d+))?$/);
+    const adminNav = view === "#estudiantes" ? "students"
+        : view === "#registrar" || view.startsWith("#editar-estudiante/") ? "register"
+        : solicitationMatch ? "applications"
+        : view === "#administradores" ? "administrators"
+        : view === "#revision-junior" ? "junior-work"
+        : view === "#pagos" ? "payments" : "home";
+    updatePanelNavigation("admin", adminNav, view);
+    const editMatch = view.match(/^#editar-estudiante\/(\d+)$/);
+    if (view === "#registrar" || editMatch) {
+        content.innerHTML = await loadView("views/registrar-estudiante.html");
+        await renderRegister(editMatch ? Number(editMatch[1]) : null);
+    } else if (view === "#estudiantes") {
+        content.innerHTML = await loadView("views/estudiantes.html");
+        await renderStudents();
+    } else if (solicitationMatch) {
+        content.innerHTML = '<h2>Solicitudes de beca</h2><div id="admin-application-message" aria-live="polite"></div><div id="admin-applications">Cargando solicitudes...</div>';
+        await renderStudentPortal(
+            content,
+            true,
+            solicitationMatch[1] ? Number(solicitationMatch[1]) : null,
+        );
+    } else if (view === "#administradores" && role === "admin_senior") {
+        content.innerHTML = await loadView("views/administradores.html");
+        await renderAdministradores(content);
+    } else if (view === "#revision-junior" && role === "admin_senior") {
+        content.innerHTML = await loadView("views/seguimiento-junior.html");
+        await renderJuniorWork(content);
+    } else if (view === "#pagos" && role === "admin_senior") {
+        await renderPayments(content);
+    } else {
+        content.innerHTML = await loadView("views/inicio.html");
+        await renderHome();
+    }
+}
+
+function updatePanelNavigation(role, activeItem, view) {
+    const links = document.querySelectorAll(role === "student" ? "[data-student-nav]" : "[data-admin-nav]");
+    links.forEach((link) => {
+        const active = link.dataset[role === "student" ? "studentNav" : "adminNav"] === activeItem;
+        link.classList.toggle("active", active);
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    });
+    const title = document.querySelector("#panel-page-title");
+    if (title) {
+        const titles = role === "student"
+            ? { home: "Inicio", profile: "Mi perfil", apply: "Solicitar beca", "bank-account": "Cuenta bancaria" }
+            : { home: "Resumen", students: "Estudiantes", register: "Registrar estudiante", applications: "Solicitudes", administrators: "Administradores", "junior-work": "Revisi\u00f3n Junior", payments: "Pagos simulados" };
+        title.textContent = view.startsWith("#editar-estudiante/") ? "Actualizar estudiante" : titles[activeItem];
+    }
+}
+
+async function render(view = window.location.hash || "#publico") {
+    if (!api.getToken()) {
+        if (view === "#login") {
+            // Use the standalone login page at the repository root as the only login entry point.
+            window.location.replace("/login.html");
+            return;
+        }
+        if (view === "#registro") return renderRegistroCuenta(app);
+        app.innerHTML = await loadView("views/publico.html");
+        return;
+    }
+    const role = api.getRole();
+    const allowed = role === "student" ? ["#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"]
+        : ["#inicio", "#estudiantes", "#registrar", "#solicitudes", ...(role === "admin_senior" ? ["#administradores", "#revision-junior", "#pagos"] : [])];
+    if (!allowed.includes(view)
+        && !/^#solicitudes\/\d+$/.test(view)
+        && !/^#editar-estudiante\/\d+$/.test(view)) {
+        view = role === "student" ? "#portal-estudiante" : "#inicio";
+        window.history.replaceState(null, "", view);
+    }
+    await renderPrivateView(view, role);
+}
+
+app.addEventListener("click", (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const view = link.getAttribute("href");
+    if (!["#publico", "#login", "#registro", "#inicio", "#estudiantes", "#registrar", "#solicitudes", "#administradores", "#revision-junior", "#pagos", "#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"].includes(view)
+        && !/^#solicitudes\/\d+$/.test(view)
+        && !/^#editar-estudiante\/\d+$/.test(view)) return;
+    event.preventDefault();
+    navigate(view);
+});
+
+window.addEventListener("hashchange", () => render());
+window.addEventListener("popstate", () => render());
+window.addEventListener("auth-expired", () => navigate("#login"));
+if (!window.location.hash) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#publico`);
+}
+render(window.location.hash || "#publico");
