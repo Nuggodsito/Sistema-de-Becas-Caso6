@@ -12,6 +12,8 @@ from routes.documento import store_upload, validate_upload
 from storage import delete_file
 from review_workflow import admin_availability, process_due_absences
 from audit_log import register_admin_login, register_login_lockout
+from politica import anios_residencia_minimos
+from duplicados import detectar_y_avisar
 from bloqueo_login import clave_cuenta, limpiar, mensaje_bloqueo, minutos_restantes, registrar_fallo
 from identificacion import MENSAJE_CEDULA, cedula_canonica, cedula_valida, prefijo_cedula
 
@@ -146,10 +148,11 @@ def registrar_cuenta_estudiante():
         if type(raw_years) is int:
             raw_years = str(raw_years)
         if not isinstance(raw_years, str) or not re.fullmatch(r"\d+", raw_years):
-            return error("Para el prefijo E, indique más de 10 años de residencia en Panamá.", 400)
+            return error(f"Para el prefijo E, indique al menos {anios_residencia_minimos()} años de residencia en Panamá.", 400)
         years_of_residence = int(raw_years)
-        if not 10 < years_of_residence <= 120:
-            return error("Para el prefijo E, la residencia debe ser mayor de 10 años.", 400)
+        if not anios_residencia_minimos() <= years_of_residence <= 120:
+            return error(f"Para el prefijo E, la residencia debe ser de al menos {anios_residencia_minimos()} años "
+                         "(política vigente).", 400)
     elif migration_certificate and migration_certificate.filename:
         return error("La certificación migratoria solo se requiere para documentos con prefijo E.", 400)
 
@@ -228,6 +231,8 @@ def registrar_cuenta_estudiante():
             tipo_documento_id=certificate_type.id,
             ruta_archivo=stored_name,
         ))
+    db.session.flush()
+    detectar_y_avisar()
     try:
         db.session.commit()
     except IntegrityError:

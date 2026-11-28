@@ -14,5 +14,7 @@ from .cuenta_bancaria_estudiante import CuentaBancariaEstudiante
 from .historial_pago import HistorialPago
 from .auditoria import RegistroAuditoria
 from .intento_login import IntentoLogin
+from .transparencia import AlertaDuplicado, EventoSolicitud, Notificacion, PagoRechazado, Politica
 
-__all__ = ["Universidad", "CentroAtencion", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca", "AusenciaAdministrador", "HistorialAsignacionSolicitud", "CuentaBancariaEstudiante", "HistorialPago", "RegistroAuditoria", "IntentoLogin"]
+__all__ = ["Universidad", "CentroAtencion", "Estudiante", "Administrador", "TipoBeca", "Beca", "Pago", "TipoDocumento", "Documento", "CuentaEstudiante", "SolicitudBeca", "AusenciaAdministrador", "HistorialAsignacionSolicitud", "CuentaBancariaEstudiante", "HistorialPago", "RegistroAuditoria", "IntentoLogin",
+           "AlertaDuplicado", "EventoSolicitud", "Notificacion", "PagoRechazado", "Politica"]

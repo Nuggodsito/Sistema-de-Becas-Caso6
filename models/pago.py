@@ -10,6 +10,7 @@ class Pago(db.Model):
     estado = db.Column(db.String(24), nullable=False, server_default="pendiente")
     cuenta_bancaria_id = db.Column(db.BigInteger, db.ForeignKey("cuentas_bancarias_estudiante.id", ondelete="RESTRICT"))
     periodo = db.Column(db.String(40))
+    politica_version = db.Column(db.Integer)
     referencia_simulacion = db.Column(db.String(40), unique=True)
     fecha_ejecucion_simulada = db.Column(db.DateTime)
     creado_por_id = db.Column(db.Integer, db.ForeignKey("administradores.id", ondelete="RESTRICT"))

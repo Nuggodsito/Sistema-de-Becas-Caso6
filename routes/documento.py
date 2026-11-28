@@ -12,6 +12,7 @@ from api import admin_can_access_student, document_json, error, require_admin_ro
 from extensions import db
 from models import Administrador, Documento, Estudiante, TipoDocumento
 from storage import delete_file, is_valid_name, save_upload, send_stored_file
+from trazabilidad import notificar
 
 bp = Blueprint("documentos", __name__)
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg"}
@@ -19,7 +20,10 @@ CONTENT_TYPES = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpe
 
 
 def max_upload_mb():
-    return current_app.config.get("MAX_UPLOAD_MB", 4)
+    # Límite de la política vigente, sin superar el máximo técnico de la configuración.
+    from politica import max_archivo_mb
+
+    return min(max_archivo_mb(), current_app.config.get("MAX_UPLOAD_MB", 4))
 
 
 def validate_upload(upload):
@@ -268,6 +272,10 @@ def revisar_certificacion(document_id):
     doc.observacion = motivo or None
     doc.revisado_por_id = g.auth_claims["admin_id"]
     doc.fecha_revision = datetime.now(timezone.utc).replace(tzinfo=None)
+    notificar("estudiante", doc.estudiante_id,
+              "Certificación migratoria aprobada" if decision == "aprobar" else "Certificación migratoria rechazada",
+              "Tu certificación fue aprobada." if decision == "aprobar" else f"Motivo: {motivo}",
+              "#portal-estudiante")
     db.session.commit()
     return jsonify({
         "mensaje": ("Certificación aprobada." if decision == "aprobar"

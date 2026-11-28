@@ -16,6 +16,7 @@ MAX_EXPORT_RECORDS = 500
 AUDIT_ACTIONS = {
     "creacion", "edicion", "eliminacion", "aprobacion", "rechazo",
     "inicio_sesion", "exportacion", "bloqueo_sesion",
+    "cambio_politica", "pago_bloqueado", "revision_duplicado",
 }
 SENSITIVE_FIELDS = {
     "contrasena", "contrasena_hash", "password", "password_hash",

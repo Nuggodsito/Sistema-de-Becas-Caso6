@@ -10,7 +10,12 @@ from extensions import db
 from models import (Administrador, Beca, CuentaBancariaEstudiante, Estudiante,
                     HistorialPago, Pago)
 
+from audit_log import registrar_accion
+from duplicados import detectar_y_avisar
+from models import PagoRechazado
+from politica import NOMBRE_PROGRAMA, monto_programa, periodo_de, politica_vigente
 from review_workflow import bogota_now
+from trazabilidad import notificar, registrar_evento
 from routes.documento import store_upload, validate_upload
 from storage import delete_file, is_valid_name, send_stored_file
 from werkzeug.utils import secure_filename
@@ -77,6 +82,40 @@ def gestion():
                     "pagos": [payment_json(p) for p in payments if admin_can_access_student(p.beca.estudiante)]})
 
 
+def programa_de_beca(scholarship):
+    """Programa de la beca: el de la solicitud que la originó o, si no hay, el del tipo de beca."""
+    if scholarship.solicitud is not None:
+        return scholarship.solicitud.programa_solicitado
+    nombre = (scholarship.tipo_beca.nombre if scholarship.tipo_beca else "").casefold()
+    return next((programa for programa, etiqueta in NOMBRE_PROGRAMA.items() if etiqueta.casefold() == nombre), None)
+
+
+def validar_pago(scholarship, amount, period):
+    """Validación automática de pagos. Devuelve la lista de motivos de bloqueo."""
+    motivos = []
+    if scholarship is None or scholarship.estado != "activa":
+        motivos.append({"codigo": "beca_inactiva",
+                        "mensaje": "La beca no está activa (o no existe); solo se paga a becas activas."})
+        return motivos
+    repetido = (db.session.query(Pago.id).filter(Pago.beca_id == scholarship.id, Pago.periodo == period,
+                                                  Pago.estado.notin_(("cancelado", "fallido_simulado"))).first())
+    if repetido:
+        motivos.append({"codigo": "periodo_duplicado",
+                        "mensaje": f"Ya existe un pago de esta beca para el periodo {period}."})
+    programa = programa_de_beca(scholarship)
+    esperado = monto_programa(programa) if programa else None
+    if esperado is not None and amount != esperado:
+        motivos.append({"codigo": "monto_distinto",
+                        "mensaje": f"El monto B/. {amount:.2f} no coincide con el de la política vigente "
+                                   f"(v{politica_vigente().version}): B/. {esperado:.2f} para {NOMBRE_PROGRAMA[programa]}."})
+    account = (db.session.query(CuentaBancariaEstudiante)
+               .filter_by(estudiante_id=scholarship.estudiante_id, estado="activa").first())
+    if not account or not account.titular_unico_confirmado or account.certificacion_estado != "verificada":
+        motivos.append({"codigo": "cuenta_no_verificada",
+                        "mensaje": "La cuenta bancaria del estudiante no está verificada por un Senior."})
+    return motivos
+
+
 @bp.post("/pagos")
 @require_admin_role("senior")
 def crear():
@@ -89,26 +128,33 @@ def crear():
     pay_date = parse_date(data.get("fecha_pago"))
     if not pay_date:
         return error("fecha_pago debe tener formato YYYY-MM-DD.", 400)
-    period = data.get("periodo")
-    if period is not None and (not isinstance(period, str) or len(period.strip()) > 40):
-        return error("periodo debe ser texto de hasta 40 caracteres.", 400)
+    # El periodo lo define la periodicidad de la política vigente, no quien registra el pago.
+    period = periodo_de(pay_date)
     scholarship = db.session.get(Beca, data["beca_id"])
-    if not scholarship or scholarship.estado != "activa":
-        return error("Solo se pueden registrar pagos para una beca activa.", 400)
-    if not admin_can_access_student(scholarship.estudiante):
-        return error("No tienes acceso a becas de otro centro o provincia.", 403)
+    version = politica_vigente().version
+    motivos = validar_pago(scholarship, amount, period)
+    if motivos:
+        rechazo = PagoRechazado(beca_id=scholarship.id if scholarship else None,
+                                estudiante_id=scholarship.estudiante_id if scholarship else None,
+                                monto=amount, periodo=period, fecha_pago=pay_date, motivos=motivos,
+                                politica_version=version, creado_por_id=g.auth_claims["admin_id"])
+        db.session.add(rechazo)
+        db.session.flush()
+        registrar_accion("pago_bloqueado", "Pagos", "Intento de pago rechazado", rechazo.id,
+                         despues={"monto": f"{amount:.2f}", "periodo": period,
+                                  "motivos": [m["mensaje"] for m in motivos], "politica": f"v{version}"},
+                         estudiante=scholarship.estudiante if scholarship else None)
+        db.session.commit()
+        return jsonify(error="Pago bloqueado: " + " ".join(m["mensaje"] for m in motivos),
+                       motivos=motivos, intento_rechazado_id=rechazo.id), 422
     account = (db.session.query(CuentaBancariaEstudiante)
                .filter_by(estudiante_id=scholarship.estudiante_id, estado="activa").first())
-    if not account:
-        return error("El estudiante debe registrar una cuenta bancaria activa antes de programar pagos.", 409)
-    if not account.titular_unico_confirmado or account.certificacion_estado != "verificada":
-        return error("El estudiante debe presentar una certificacion bancaria aprobada por un administrador Senior antes de programar pagos.", 409)
     p = Pago(beca_id=scholarship.id, cuenta_bancaria_id=account.id, monto=amount,
-             fecha_pago=pay_date, periodo=period.strip() if period else None,
+             fecha_pago=pay_date, periodo=period, politica_version=version,
              estado="pendiente", creado_por_id=g.auth_claims["admin_id"])
     db.session.add(p)
     db.session.flush()
-    _record(p, None, p.estado, "Pago simulado programado")
+    _record(p, None, p.estado, f"Pago simulado programado (política v{version})")
     db.session.commit()
     return jsonify(payment_json(p)), 201
 
@@ -132,6 +178,12 @@ def simular(payment_id):
     p.simulado_por_id = g.auth_claims["admin_id"]
     p.referencia_simulacion = f"SIM-{p.fecha_ejecucion_simulada:%Y}-{p.id:06d}"
     _record(p, old, p.estado, "Resultado academico simulado; no hubo transferencia bancaria")
+    if p.estado == "pagado_simulado":
+        detalle = f"Pago de B/. {p.monto:.2f} del periodo {p.periodo} (referencia {p.referencia_simulacion})."
+        if p.beca.solicitud is not None:
+            registrar_evento(p.beca.solicitud, "pagada", actor_id=g.auth_claims["admin_id"], motivo=detalle)
+        else:
+            notificar("estudiante", p.beca.estudiante_id, "Recibiste un pago", detalle, "#perfil-estudiante")
     db.session.commit()
     return jsonify(payment_json(p))
 
@@ -250,6 +302,7 @@ def guardar_cuenta_con_certificacion():
     account.certificacion_revisada_por_id = None
     account.certificacion_observacion = None
     account.fecha_actualizacion = datetime.now()
+    detectar_y_avisar()
     try:
         db.session.commit()
     except Exception:
@@ -293,6 +346,8 @@ def actualizar_cuenta_estudiante():
         titular_unico_confirmado=True, certificacion_estado="faltante",
     )
     db.session.add(account)
+    db.session.flush()
+    detectar_y_avisar()
     db.session.commit()
     return jsonify(_student_account(account)), 201
 

@@ -249,3 +249,26 @@ def register_login_lockout(clave, admin=None, student_account=None, identifier="
         ruta=request.path[:300],
         metodo_http=request.method[:10],
     ))
+
+
+def registrar_accion(accion, modulo, registro_tipo, registro_id=None, antes=None, despues=None,
+                     estudiante=None):
+    """Registro manual en la auditoría para acciones que no son un cambio de fila
+    (cambio de política, pago bloqueado, revisión de duplicado). Quien actúa es
+    el administrador de la petición actual."""
+    if not has_request_context() or not getattr(g, "auth_claims", None):
+        return
+    admin = db.session.get(Administrador, g.auth_claims.get("admin_id"))
+    if not admin:
+        return
+    db.session.add(RegistroAuditoria(
+        administrador_id=admin.id, administrador_usuario=admin.usuario,
+        administrador_nombre=admin.nombre_completo, administrador_rol=admin.rol,
+        centro_atencion_id=admin.centro_atencion_id or 0, accion=accion, modulo=modulo,
+        registro_tipo=registro_tipo, registro_id=str(registro_id)[:100] if registro_id is not None else None,
+        beneficiario_id=estudiante.id if estudiante is not None else None,
+        beneficiario=f"{estudiante.nombre} {estudiante.apellido} · {estudiante.cedula}" if estudiante is not None else None,
+        valores_anteriores=antes, valores_nuevos=despues,
+        direccion_ip=request.remote_addr, navegador=request.user_agent.string[:500],
+        ruta=request.path[:300], metodo_http=request.method[:10],
+    ))

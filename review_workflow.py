@@ -103,6 +103,11 @@ def record_assignment(application, role, new_admin_id, actor_id=None, reason=Non
     setattr(application, attribute, new_admin_id)
     if previous_id is None and new_admin_id is None:
         return False
+    if role == "junior" and new_admin_id is not None:
+        from trazabilidad import registrar_evento
+
+        registrar_evento(application, "asignada" if previous_id is None else "reasignada",
+                         actor_id=actor_id, actor_rol=None if actor_id else "sistema", motivo=reason)
     db.session.add(HistorialAsignacionSolicitud(
         solicitud_id=application.id,
         rol_revisor=role,

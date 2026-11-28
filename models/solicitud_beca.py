@@ -13,6 +13,8 @@ class SolicitudBeca(db.Model):
     estado = db.Column(db.String(20), nullable=False, server_default="en_revision")
     datos = db.Column(db.JSON, nullable=False, default=dict)
     observaciones_admin = db.Column(db.Text)
+    # Versión de la política con la que se evaluó (al enviar y al remitir al Senior).
+    politica_version = db.Column(db.Integer)
     fecha_solicitud = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
     fecha_actualizacion = db.Column(db.DateTime, nullable=False, server_default=db.func.now(), onupdate=db.func.now())
     estudiante = db.relationship("Estudiante", back_populates="solicitudes")

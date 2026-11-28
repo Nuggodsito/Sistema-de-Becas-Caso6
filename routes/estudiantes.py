@@ -9,6 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from api import admin_can_access_student, admin_can_assign_center, body, error, parse_date, require_auth, student_json
 from identificacion import MENSAJE_CEDULA, cedula_canonica, cedula_valida
 from bank_accounts import sync_legacy_account
+from politica import anios_residencia_minimos
+from duplicados import detectar_y_avisar
 from extensions import db
 from models import CentroAtencion, Estudiante, Universidad
 
@@ -211,6 +213,9 @@ def validate_student_payload(data, exclude_student_id=None, require_complete=Tru
         return None, error("La nacionalidad y el estatus de estudiante extranjero deben coincidir.", 400)
     if require_complete and booleans["es_extranjero"] and integers["anios_residencia"] is None:
         return None, error("anios_residencia es requerido para estudiantes extranjeros.", 400)
+    if require_complete and booleans["es_extranjero"] and integers["anios_residencia"] < anios_residencia_minimos():
+        return None, error(f"La política vigente exige al menos {anios_residencia_minimos()} años de residencia "
+                           "para estudiantes extranjeros.", 400)
     if require_complete and booleans["es_extranjero"] and not optional_text["pais_origen"]:
         return None, error("pais_origen es requerido para estudiantes extranjeros.", 400)
 
@@ -285,6 +290,8 @@ def crear():
         if sync_error:
             db.session.rollback()
             return error(sync_error, 400)
+        db.session.flush()
+        detectar_y_avisar()
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
@@ -313,6 +320,8 @@ def actualizar(student_id):
         if sync_error:
             db.session.rollback()
             return error(sync_error, 400)
+        db.session.flush()
+        detectar_y_avisar()
         db.session.commit()
     except IntegrityError:
         db.session.rollback()

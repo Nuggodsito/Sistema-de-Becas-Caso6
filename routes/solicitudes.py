@@ -18,8 +18,11 @@ from models import (
 from routes.documento import store_upload, validate_upload
 from storage import delete_file, is_valid_name
 from routes.estudiantes import validate_student_payload
+from politica import documentos_programa, politica_vigente
 from review_workflow import (admin_availability, bogota_now, eligible_reviewers,
                              keep_or_release_junior, record_assignment)
+from trazabilidad import linea_tiempo, registrar_evento
+from duplicados import detectar_y_avisar
 from scholarship_catalog import PROGRAMS, PROGRAM_IDS, SOCIOECONOMIC_PROGRAMS
 
 bp = Blueprint("solicitudes", __name__)
@@ -96,6 +99,7 @@ def solicitud_json(row, include_student=False):
         "convocatoria": row.convocatoria,
         "estado": row.estado,
         "observaciones_admin": row.observaciones_admin,
+        "politica_version": row.politica_version,
         "datos": application_data,
         "fecha_solicitud": row.fecha_solicitud.isoformat() if row.fecha_solicitud else None,
         "fecha_actualizacion": row.fecha_actualizacion.isoformat() if row.fecha_actualizacion else None,
@@ -271,7 +275,9 @@ def _save_application(student, incoming_data, existing=None, complete=False):
 
 
 def _required_documents(values, program):
-    required = {"Identificación del estudiante", "Foto carné"}
+    # Los del programa los define la política vigente (pantalla "Políticas y reglas");
+    # los de abajo dependen de la situación del estudiante.
+    required = set(documentos_programa(program))
     birth = values.get("fecha_nacimiento")
     if birth:
         today = date.today()
@@ -288,15 +294,8 @@ def _required_documents(values, program):
         "primaria", "premedia", "media", "tecnico"
     }:
         required.add("Comprobante de matrícula")
-    if program in SOCIOECONOMIC_PROGRAMS:
-        required.add("Declaración jurada socioeconómica")
     if values.get("tiene_discapacidad"):
         required.add("Formulario de discapacidad")
-    if program in {
-        "internacional", "puesto_distinguido", "deporte", "bellas_artes",
-        "cultura", "servidores_publicos",
-    }:
-        required.add("Otro documento")
     return required
 
 
@@ -320,7 +319,17 @@ def mis_solicitudes():
         .order_by(SolicitudBeca.fecha_solicitud.desc(), SolicitudBeca.id.desc())
         .all()
     )
-    return jsonify([solicitud_json(row) for row in rows])
+    # Transparencia: cada solicitud trae su línea de tiempo (tipo rastreo de paquete).
+    return jsonify([{**solicitud_json(row), "linea_tiempo": linea_tiempo(row)} for row in rows])
+
+
+@bp.get("/solicitudes/<int:application_id>/linea-tiempo")
+@require_auth
+def linea_tiempo_admin(application_id):
+    row = db.session.get(SolicitudBeca, application_id)
+    if not row:
+        return error("Solicitud no encontrada.", 404)
+    return jsonify(linea_tiempo(row))
 
 
 def _create_request(complete):
@@ -442,12 +451,17 @@ def enviar_solicitud(application_id):
     snapshot.update(json_safe(values))
     snapshot["programa_campos"] = program_fields
     row.datos = snapshot
+    reenvio = row.estado == "requiere_cambios"
     row.estado = "en_revision"
+    row.politica_version = politica_vigente().version
     # Una solicitud nueva queda sin Junior: la ven todos los Seniors y uno la asigna.
     # Si vuelve tras correcciones, sigue con el mismo Junior (salvo que esté de vacaciones).
     keep_or_release_junior(row)
+    registrar_evento(row, "reenviada" if reenvio else "enviada", actor_rol="estudiante")
     for field, value in values.items():
         setattr(student, field, value)
+    db.session.flush()
+    detectar_y_avisar()
     try:
         db.session.commit()
     except IntegrityError:
@@ -762,6 +776,12 @@ def actualizar_solicitud(application_id):
         db.session.add(awarded_scholarship)
     row.estado = payload["estado"]
     row.observaciones_admin = observation.strip() or None if isinstance(observation, str) else None
+    tipo_evento = {"requiere_cambios": "devuelta", "pendiente_aprobacion": "remitida",
+                   "aprobada": "aprobada", "rechazada": "rechazada"}.get(requested_state)
+    if tipo_evento:
+        if tipo_evento == "remitida":
+            row.politica_version = politica_vigente().version
+        registrar_evento(row, tipo_evento, actor_id=g.auth_claims["admin_id"], motivo=row.observaciones_admin)
     try:
         db.session.commit()
     except IntegrityError:
