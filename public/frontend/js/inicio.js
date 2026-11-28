@@ -42,6 +42,7 @@ export async function renderHome() {
                             <option value="rechazo">Rechazo</option>
                             <option value="inicio_sesion">Inicio de sesión</option>
                             <option value="exportacion">Exportación de reporte</option>
+                            <option value="bloqueo_sesion">Bloqueo de sesión</option>
                         </select>
                     </label>
                     <label>Desde<input name="desde" type="date"></label>
@@ -163,6 +164,7 @@ const ACTION_LABELS = {
     rechazo: "Rechazo",
     inicio_sesion: "Inicio de sesión",
     exportacion: "Exportación de reporte",
+    bloqueo_sesion: "Bloqueo de sesión",
 };
 
 function changesMarkup(record) {

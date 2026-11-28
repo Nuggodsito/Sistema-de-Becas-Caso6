@@ -7,6 +7,7 @@ import { renderStudentPortal, renderStudentProfile } from "./portal-estudiante.j
 import { renderAdministradores } from "./administradores.js";
 import { renderJuniorWork } from "./seguimiento-junior.js";
 import { renderPayments } from "./pagos.js";
+import { renderCertificaciones, renderCertificadoEstudiante } from "./certificaciones.js";
 import { renderStudentBankAccount } from "./cuenta-bancaria.js";
 import { instalarAvisos, loadView, showMessage } from "./ui.js";
 
@@ -54,7 +55,11 @@ async function renderShell(role) {
 
 async function renderPrivateView(view, role) {
     await renderShell(role);
-    const content = document.querySelector("#view-content");
+    // Contenedor nuevo en cada pantalla: así no se acumulan los eventos de las
+    // pantallas anteriores (el marco del panel se reutiliza).
+    const previous = document.querySelector("#view-content");
+    const content = previous.cloneNode(false);
+    previous.replaceWith(content);
     if (role === "student") {
         const activeNav = view === "#perfil-estudiante" ? "profile" : view === "#solicitar" ? "apply" : view === "#cuenta-bancaria" ? "bank-account" : "home";
         updatePanelNavigation("student", activeNav, view);
@@ -81,6 +86,7 @@ async function renderPrivateView(view, role) {
             await renderStudentProfile(content);
         } else {
             await renderStudentPortal(content);
+            await renderCertificadoEstudiante(content);
         }
         return;
     }
@@ -90,7 +96,8 @@ async function renderPrivateView(view, role) {
         : solicitationMatch ? "applications"
         : view === "#administradores" ? "administrators"
         : view === "#revision-junior" ? "junior-work"
-        : view === "#pagos" ? "payments" : "home";
+        : view === "#pagos" ? "payments"
+        : view === "#certificaciones" ? "certificates" : "home";
     updatePanelNavigation("admin", adminNav, view);
     const editMatch = view.match(/^#editar-estudiante\/(\d+)$/);
     if (view === "#registrar" || editMatch) {
@@ -114,6 +121,8 @@ async function renderPrivateView(view, role) {
         await renderJuniorWork(content);
     } else if (view === "#pagos" && role === "admin_senior") {
         await renderPayments(content);
+    } else if (view === "#certificaciones") {
+        await renderCertificaciones(content);
     } else {
         content.innerHTML = await loadView("views/inicio.html");
         await renderHome();
@@ -132,7 +141,7 @@ function updatePanelNavigation(role, activeItem, view) {
     if (title) {
         const titles = role === "student"
             ? { home: "Inicio", profile: "Mi perfil", apply: "Solicitar beca", "bank-account": "Cuenta bancaria" }
-            : { home: "Resumen", students: "Estudiantes", register: "Registrar estudiante", applications: "Solicitudes", administrators: "Administradores", "junior-work": "Revisi\u00f3n Junior", payments: "Pagos simulados" };
+            : { home: "Resumen", students: "Estudiantes", register: "Registrar estudiante", applications: "Solicitudes", administrators: "Administradores", "junior-work": "Asignar solicitudes", payments: "Pagos simulados", certificates: "Certificaciones migratorias" };
         title.textContent = view.startsWith("#editar-estudiante/") ? "Actualizar estudiante" : titles[activeItem];
     }
 }
@@ -151,7 +160,7 @@ async function render(view = window.location.hash || "#publico") {
     }
     const role = api.getRole();
     const allowed = role === "student" ? ["#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"]
-        : ["#inicio", "#estudiantes", "#registrar", "#solicitudes", ...(role === "admin_senior" ? ["#administradores", "#revision-junior", "#pagos"] : [])];
+        : ["#inicio", "#estudiantes", "#registrar", "#solicitudes", "#certificaciones", ...(role === "admin_senior" ? ["#administradores", "#revision-junior", "#pagos"] : [])];
     if (!allowed.includes(view)
         && !/^#solicitudes\/\d+$/.test(view)
         && !/^#editar-estudiante\/\d+$/.test(view)) {
@@ -165,15 +174,16 @@ app.addEventListener("click", (event) => {
     const link = event.target.closest('a[href^="#"]');
     if (!link) return;
     const view = link.getAttribute("href");
-    if (!["#publico", "#login", "#registro", "#inicio", "#estudiantes", "#registrar", "#solicitudes", "#administradores", "#revision-junior", "#pagos", "#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"].includes(view)
+    if (!["#publico", "#login", "#registro", "#inicio", "#estudiantes", "#registrar", "#solicitudes", "#administradores", "#revision-junior", "#pagos", "#certificaciones", "#portal-estudiante", "#perfil-estudiante", "#solicitar", "#cuenta-bancaria"].includes(view)
         && !/^#solicitudes\/\d+$/.test(view)
         && !/^#editar-estudiante\/\d+$/.test(view)) return;
     event.preventDefault();
     navigate(view);
 });
 
+// Solo hashchange: al cambiar el # el navegador dispara también popstate, y
+// escuchar los dos dibujaba la pantalla dos veces (clics procesados doble).
 window.addEventListener("hashchange", () => render());
-window.addEventListener("popstate", () => render());
 window.addEventListener("auth-expired", () => navigate("#login"));
 if (!window.location.hash) {
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#publico`);

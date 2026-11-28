@@ -142,6 +142,9 @@ def registrar_cuenta_estudiante():
     years_of_residence = None
     if prefix == "E":
         raw_years = data.get("anios_residencia")
+        # Llega como texto (formulario con archivo) o como número (JSON sin archivo).
+        if type(raw_years) is int:
+            raw_years = str(raw_years)
         if not isinstance(raw_years, str) or not re.fullmatch(r"\d+", raw_years):
             return error("Para el prefijo E, indique más de 10 años de residencia en Panamá.", 400)
         years_of_residence = int(raw_years)

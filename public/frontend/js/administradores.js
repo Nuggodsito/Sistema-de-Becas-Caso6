@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { escapeHtml, showMessage } from "./ui.js";
+import { escapeHtml, opcionGuia, showMessage } from "./ui.js";
 
 const PROVINCE_LABELS = {
     bocas_del_toro: "Bocas del Toro", cocle: "Coclé", colon: "Colón", chiriqui: "Chiriquí",
@@ -11,6 +11,14 @@ const PROVINCE_LABELS = {
 export async function renderAdministradores(container) {
     const form = container.querySelector("#admin-create-form");
     const message = container.querySelector("#admin-management-message");
+    container.querySelector("#descargar-respaldo")?.addEventListener("click", async () => {
+        try {
+            const name = await api.descargarRespaldo();
+            message.innerHTML = showMessage(`Respaldo descargado: ${name}.`, "exito");
+        } catch (error) {
+            message.innerHTML = showMessage(error.message);
+        }
+    });
     const officeSelect = form.querySelector("#admin-office");
     try {
         const [centers, admins, absences] = await Promise.all([
@@ -119,7 +127,7 @@ export async function renderAdministradores(container) {
 
 function fillOfficeSelect(select, centers) {
     select.disabled = centers.length === 0;
-    select.replaceChildren(new Option(centers.length ? "Seleccione un centro" : "No hay centros cargados", ""));
+    select.replaceChildren((centers.length ? opcionGuia("Seleccione un centro") : new Option("No hay centros cargados", "")));
     const groups = new Map();
     for (const center of centers) {
         if (!groups.has(center.provincia)) {
@@ -177,7 +185,7 @@ function renderAdmins(target, admins) {
 
 function fillReviewerSelect(select, admins) {
     const eligibleAccounts = admins.filter((admin) => admin.activo && admin.misma_oficina);
-    select.replaceChildren(new Option(eligibleAccounts.length ? "Seleccione un revisor" : "No hay revisores activos", ""));
+    select.replaceChildren((eligibleAccounts.length ? opcionGuia("Seleccione un revisor") : new Option("No hay revisores activos", "")));
     for (const admin of eligibleAccounts) {
         const role = admin.rol === "senior" ? "Senior" : "Junior";
         const label = `${admin.nombre_completo || admin.usuario} · ${role} · ${Number(admin.carga_abierta || 0)} abiertas`;

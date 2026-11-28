@@ -79,7 +79,7 @@ function renderTask(row) {
             '<p><strong>C&#233;dula:</strong> ' + escapeHtml(student.cedula || "No registrada") + '</p>' +
             '<p><strong>Programa:</strong> ' + program + '</p>' +
             '<p><strong>Centro:</strong> ' + escapeHtml(student.centro_atencion || "Sin centro asignado") + '</p>' +
-            '<p><strong>Presentada:</strong> ' + escapeHtml(row.fecha_solicitud || "Sin fecha") + '</p>' +
+            '<p><strong>Presentada:</strong> ' + escapeHtml(row.fecha_solicitud ? new Date(row.fecha_solicitud).toLocaleString("es-PA", { dateStyle: "medium", timeStyle: "short" }) : "Sin fecha") + '</p>' +
             '<p><strong>Junior asignado:</strong> ' + assigned + '</p>' +
         '</div>' +
         '<div class="junior-reassignment">' +

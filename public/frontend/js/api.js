@@ -152,6 +152,43 @@ export const api = {
         return requestBlob(`/auditoria/exportar${search ? `?${search}` : ""}`);
     },
     miDisponibilidad() { return request("/administradores/mi-disponibilidad"); },
+    // HU-45: certificación migratoria
+    listarCertificados(estado = "pendiente") {
+        return request(`/certificaciones-migratorias?estado=${encodeURIComponent(estado)}`);
+    },
+    revisarCertificado(id, decision, motivo) {
+        return request(`/certificaciones-migratorias/${id}`, {
+            method: "PATCH", body: JSON.stringify({ decision, motivo }),
+        });
+    },
+    miCertificacion() { return request("/estudiante/certificacion-migratoria"); },
+    subirMiCertificacion(archivo) {
+        const body = new FormData();
+        body.append("archivo", archivo);
+        return request("/estudiante/certificacion-migratoria", { method: "POST", body });
+    },
+    // HU-49: respaldo descargable (el nombre trae la fecha y hora del servidor)
+    async descargarRespaldo() {
+        const response = await fetchConAviso(`${window.APP_CONFIG.apiBaseUrl}/administradores/respaldo`, {
+            headers: { Authorization: `Bearer ${getToken()}` },
+        });
+        if (!response.ok) {
+            let data = null;
+            try { data = await response.json(); } catch { data = null; }
+            throw new Error(data?.error || "No se pudo generar el respaldo.");
+        }
+        const name = (response.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1]
+            || "respaldo.sql";
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return name;
+    },
     listarAusencias() { return request("/administradores/ausencias"); },
     programarVacaciones(id, datos) {
         return request(`/administradores/${id}/vacaciones`, { method: "POST", body: JSON.stringify(datos) });
