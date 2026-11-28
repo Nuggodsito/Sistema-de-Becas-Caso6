@@ -1,4 +1,6 @@
-from flask import Flask, current_app, jsonify
+from pathlib import Path
+
+from flask import Flask, current_app, jsonify, send_from_directory
 from flask_cors import CORS
 from sqlalchemy.exc import IntegrityError
 
@@ -15,8 +17,33 @@ from routes.auditoria import bp as auditoria_bp
 from audit_log import register_audit_listeners
 
 
+PUBLIC_DIR = Path(__file__).resolve().parent / "public"
+
+
+class ApiPrefixMiddleware:
+    """Atiende la API bajo /api, el mismo dominio que el sitio.
+
+    En Vercel, los archivos de public/ los sirve la CDN y todo lo demás llega a
+    Flask; el frontend llama a /api/... y aquí se quita ese prefijo para que
+    las rutas sigan siendo /auth/login, /solicitudes, etc. Las rutas sin
+    prefijo siguen funcionando (pruebas y clientes antiguos).
+    """
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO", "")
+        if path == "/api" or path.startswith("/api/"):
+            environ["PATH_INFO"] = path[4:] or "/"
+            environ["SCRIPT_NAME"] = environ.get("SCRIPT_NAME", "") + "/api"
+        return self.wsgi_app(environ, start_response)
+
+
 def create_app(config_object=Config):
-    app = Flask(__name__)
+    # En local, Flask también sirve el frontend (public/) para que baste un comando.
+    app = Flask(__name__, static_folder=str(PUBLIC_DIR), static_url_path="")
+    app.wsgi_app = ApiPrefixMiddleware(app.wsgi_app)
     app.config.from_object(config_object)
     if not app.config.get("SQLALCHEMY_DATABASE_URI"):
         raise RuntimeError("Falta DATABASE_URL en el entorno o en .env")
@@ -38,6 +65,10 @@ def create_app(config_object=Config):
     @app.get("/health")
     def health():
         return jsonify(status="ok")
+
+    @app.get("/")
+    def sitio():
+        return send_from_directory(PUBLIC_DIR, "index.html")
 
     @app.errorhandler(404)
     def not_found(_error):
