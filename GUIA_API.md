@@ -354,3 +354,16 @@ Desde el Sprint 10 el frontend llama a la API en el mismo dominio con el prefijo
 ### HU-49 Respaldo
 
 `GET /administradores/respaldo` (Senior): descarga `respaldo_AAAAMMDD_HHMMSS.sql` con todos los datos. Queda en la auditoría como `exportacion`.
+
+## Cierre del Sprint 10: políticas, pagos, duplicados y transparencia
+
+- `GET /politica/vigente` (público): reglas vigentes, programas, documentos y periodicidades.
+- `GET /politicas` (Senior): historial de versiones con cambios (anterior y nuevo), quién y cuándo.
+- `POST /politicas` (Senior) `{"valores": {...}, "motivo": "..."}`: crea la versión siguiente. Queda en la auditoría (`cambio_politica`).
+- `POST /pagos` (Senior): valida beca activa, un pago por periodo, monto de la política y cuenta verificada. Si falla responde `422` con `motivos` y guarda un intento rechazado (auditoría `pago_bloqueado`). El periodo se calcula con la fecha y la periodicidad vigente.
+- `GET /pagos-rechazados` (Senior); `GET /pagos/gestion` incluye `intentos_rechazados` y el monto de la política de cada beca.
+- `GET /alertas-duplicado?estado=pendiente|revisada|descartada|todas`, `POST /alertas-duplicado/analizar` y `PATCH /alertas-duplicado/<id>` `{"estado": "revisada" | "descartada", "nota": "..."}` (Senior; auditoría `revision_duplicado`).
+- `GET /estudiante/solicitudes`: cada solicitud trae `linea_tiempo` (pasos y eventos con fecha, responsable y motivo). `GET /solicitudes/<id>/linea-tiempo` (admin).
+- `GET /notificaciones` y `POST /notificaciones/leidas` `{"ids": [..]}` (cualquier usuario con sesión).
+- `GET /transparencia` (público): cifras generales sin datos personales.
+- `GET /indicadores` (Senior): solicitudes por estado, tiempos promedio, carga por Junior, pagos y bloqueos, duplicados.

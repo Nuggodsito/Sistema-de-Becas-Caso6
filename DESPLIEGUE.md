@@ -51,7 +51,10 @@ arranca; carga las variables desde el panel de Vercel o desde Python.
 
 - **Base nueva y vacía:** `python scripts/crear_base_nueva.py --csv-dir <carpeta con los *_rows.csv> --usuarios <archivo fuera del repo>`.
   Crea las 17 tablas (`db/esquema_completo.sql`, con RLS), carga los catálogos y verifica contra los modelos.
-- **Base existente:** aplica en orden los archivos de `migrations/` que falten. El último es `20261127_sprint10.sql`.
+- **Base existente:** aplica en orden los archivos de `migrations/` que falten. El último es `20261128_politicas_transparencia.sql`.
+- **Datos de demostración:** `python scripts/demo.py --usuarios ..\usuarios-prueba.txt` borra la demo anterior
+  (y las cuentas de pruebas HU-46) y crea 27 estudiantes ficticios con solicitudes en todos los estados, becas,
+  pagos, pagos bloqueados, duplicados y un cambio de política. Se puede repetir antes de cada presentación.
 - **Usuarios de prueba** (2 Seniors, 3 Juniors, 3 estudiantes): `python scripts/usuarios_prueba.py --usuarios ..\usuarios-prueba.txt`.
   Se puede repetir: renueva las contraseñas y no duplica nada.
 - **Desbloquear inicios de sesión** (HU-48): `python scripts/desbloquear_login.py` (o `--ver` para solo listarlos).
@@ -66,6 +69,17 @@ arranca; carga las variables desde el panel de Vercel o desde Python.
 - El CI restaura un respaldo en una base vacía en cada push y compara las filas.
 - El respaldo incluye datos personales y hashes de contraseñas: guárdalo en un lugar privado.
   Los archivos de Storage no están en la base; se respaldan aparte desde Supabase.
+
+## Correo de notificaciones (opcional)
+
+Las notificaciones siempre aparecen en la campanita. Para que además lleguen por
+correo con [Resend](https://resend.com) (plan gratuito), agrega en Vercel:
+
+| Variable | Valor |
+|---|---|
+| `RESEND_API_KEY` | La clave creada en Resend → API Keys |
+| `RESEND_REMITENTE` | `Sistema de Becas <onboarding@resend.dev>` (sin dominio propio) |
+| `RESEND_REDIRIGIR_A` | El correo de tu cuenta de Resend: sin dominio propio, Resend solo entrega ahí |
 
 ## Problemas conocidos
 

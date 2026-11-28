@@ -39,11 +39,31 @@ Abre http://127.0.0.1:5000: el mismo servidor entrega el sitio y la API.
 ## Pruebas
 
 ```powershell
-python -m unittest discover -s tests -t .      # 57 pruebas, base SQLite en memoria
+python -m unittest discover -s tests -t .      # 74 pruebas, base SQLite en memoria
 ```
 
 Las suites Robot (API y navegador) corren en GitHub Actions contra un
 PostgreSQL temporal; para correrlas en local ver `tests/robot/README.md`.
+
+## Transparente, seguro y adaptable
+
+Respuesta del sistema a "¿cómo diseñarías un sistema transparente, seguro y
+adaptable a cambios de política pública?" (errores de pago y datos duplicados):
+
+- **Adaptable:** "Políticas y reglas" (Senior) cambia montos, residencia mínima,
+  documentos por programa, límite de archivo y periodicidad de pago sin tocar el
+  código (`politica.py`). Cada cambio es una versión con quién, cuándo, motivo y
+  valor anterior/nuevo; solicitudes y pagos guardan la versión con que se evaluaron.
+- **Pagos sin errores:** antes de registrar un pago se valida que la beca esté
+  activa, que no exista pago en el mismo periodo, que el monto sea el de la
+  política y que la cuenta esté verificada. Cada bloqueo queda como "intento
+  rechazado" y en la auditoría.
+- **Sin duplicados:** además de cédula y correo únicos, `duplicados.py` alerta de
+  cuentas bancarias, teléfonos y nombre + fecha de nacimiento repetidos; el
+  Senior las revisa en "Alertas de duplicados".
+- **Transparencia:** línea de tiempo de cada solicitud para el estudiante
+  (`trazabilidad.py`), campanita de notificaciones, cifras públicas sin datos
+  personales en el portal y panel de "Indicadores" para el Senior.
 
 ## Reglas principales
 
