@@ -1,0 +1,25 @@
+id,codigo,nombre,provincia,tipo,activo
+1,planta_central,"Planta Central, Ciudad de Panamá (El Carmen)",panama,sede_central,true
+2,panama_centro,Dirección Provincial de Panamá Centro,panama,direccion_provincial,true
+3,san_miguelito,Agencia Regional de San Miguelito,panama,agencia_regional,true
+4,panama_norte,Agencia Regional de Panamá Norte,panama,agencia_regional,true
+5,panama_este,Agencia Regional de Panamá Este (Chepo / Tortí),panama,agencia_regional,true
+6,penonome,"Dirección Provincial de Coclé, Penonomé",cocle,direccion_provincial,true
+7,aguadulce,Agencia Regional de Aguadulce,cocle,agencia_regional,true
+8,chitre,"Dirección Provincial de Herrera, Chitré",herrera,direccion_provincial,true
+9,las_tablas,"Dirección Provincial de Los Santos, Las Tablas",los_santos,direccion_provincial,true
+10,santiago_veraguas,"Dirección Provincial de Veraguas, Santiago",veraguas,direccion_provincial,true
+11,sona,Agencia Regional de Soná,veraguas,agencia_regional,true
+12,changuinola,"Dirección Provincial de Bocas del Toro, Changuinola",bocas_del_toro,direccion_provincial,true
+13,david,"Dirección Provincial de Chiriquí, David",chiriqui,direccion_provincial,true
+14,bugaba,Agencia Regional de Bugaba,chiriqui,agencia_regional,true
+15,baru,"Agencia Regional de Barú, Puerto Armuelles",chiriqui,agencia_regional,true
+16,colon,"Dirección Provincial de Colón, Ciudad de Colón",colon,direccion_provincial,true
+17,la_palma,"Dirección Provincial de Darién, La Palma",darien,direccion_provincial,true
+18,meteti,Oficina de Enlace de Metetí,darien,oficina_enlace,true
+19,la_chorrera,"Dirección Provincial de Panamá Oeste, La Chorrera",panama_oeste,direccion_provincial,true
+20,arraijan,Agencia Regional de Arraiján,panama_oeste,agencia_regional,true
+21,coronado,Agencia Regional de Coronado,panama_oeste,agencia_regional,true
+22,guna_yala,Dirección Comarcal de Guna Yala,guna_yala,direccion_comarcal,true
+23,embera_wounaan,Dirección Comarcal Emberá-Wounaan,embera_wounaan,direccion_comarcal,true
+24,ngabe_bugle,Dirección Comarcal Ngäbe-Buglé,ngabe_bugle,direccion_comarcal,true

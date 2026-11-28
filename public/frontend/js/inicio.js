@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { escapeHtml, showMessage } from "./ui.js";
+import { fechaCorta, escapeHtml, showMessage } from "./ui.js";
 
 export async function renderHome() {
     const content = document.querySelector("#home-content");
@@ -110,14 +110,14 @@ async function renderJuniorHome(content) {
             const name = `${student.nombre || ""} ${student.apellido || ""}`.trim() || "Estudiante";
             return `<tr>
                 <td>${escapeHtml(name)}${profileMarkup(student)}</td>
-                <td>${escapeHtml(row.fecha_solicitud || "Sin fecha")}</td>
+                <td>${escapeHtml(row.fecha_solicitud ? fechaCorta(row.fecha_solicitud, true) : "Sin fecha")}</td>
                 <td>${escapeHtml(statusLabels[row.estado] || row.estado)}</td>
                 <td><a class="boton-secundario" href="#solicitudes/${Number(row.id)}">${row.estado === "en_revision" ? "Revisar" : "Ver expediente"}</a></td>
             </tr>`;
         }).join("");
         const activity = summary.actividad.map((item) => `
             <li>
-                <span>${escapeHtml(item.fecha ? new Date(item.fecha).toLocaleString("es-PA") : "Sin fecha")}</span>
+                <span>${escapeHtml(item.fecha ? fechaCorta(item.fecha, true) : "Sin fecha")}</span>
                 <strong>${escapeHtml(ACTION_LABELS[item.accion] || item.accion)}</strong>
                 <span>${escapeHtml(item.beneficiario || "Sin beneficiario")} · Solicitud #${escapeHtml(item.registro_id || "—")}</span>
             </li>`).join("");
@@ -129,7 +129,7 @@ async function renderJuniorHome(content) {
             <section class="junior-dashboard">
                 <div class="junior-dashboard-heading">
                     <div><p class="audit-eyebrow">TU TRABAJO</p><h2>Resumen de revisión</h2>
-                    <p>Solicitudes asignadas a ti en tu centro de atención.</p></div>
+                    <p>Solicitudes que un administrador Senior te asignó.</p></div>
                     <a class="boton-secundario" href="#estudiantes">Buscar estudiantes</a>
                 </div>
                 <div class="junior-metrics">
@@ -195,7 +195,7 @@ function auditRow(record) {
     const subject = record.registro || {};
     const beneficiary = record.beneficiario?.nombre || "—";
     const role = admin.rol === "senior" ? "Senior" : "Junior";
-    const when = record.fecha ? new Date(record.fecha).toLocaleString("es-PA") : "—";
+    const when = record.fecha ? fechaCorta(record.fecha, true) : "—";
     return `<tr>
         <td>${escapeHtml(when)}</td>
         <td>${escapeHtml(admin.nombre || admin.usuario)}<small>${escapeHtml(role)} · ${escapeHtml(admin.usuario)}</small></td>

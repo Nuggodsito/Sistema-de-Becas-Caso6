@@ -94,7 +94,7 @@ export async function renderPoliticas(container) {
                 <button type="submit" class="boton-primario">Guardar nueva versión</button>
             </form>
             <section class="politica-historial"><h3>Historial de versiones</h3>${historial.map((h) => `
-                <article class="application-card politica-version"><h4>Versión ${Number(h.version)} <small>${escapeHtml(fechaCorta(h.creada_en, true))} · ${escapeHtml(h.creada_por)}</small></h4><p>${escapeHtml(h.motivo || "")}</p>${h.cambios.length ? `<div class="tabla-scroll"><table class="politica-cambios"><thead><tr><th>Regla</th><th>Antes</th><th>Ahora</th></tr></thead><tbody>${h.cambios.map((c) => `<tr><td>${escapeHtml(c.etiqueta)}</td><td>${escapeHtml(c.anterior ?? "—")}</td><td><strong>${escapeHtml(c.nuevo)}</strong></td></tr>`).join("")}</tbody></table></div>` : "<p>Valores iniciales del sistema.</p>"}</article>`).join("")}</section>`;
+                <article class="application-card politica-version"><h4>Versión ${Number(h.version)} <small>${escapeHtml(fechaCorta(h.creada_en, true))} · ${escapeHtml(h.creada_por)}</small></h4><p>${escapeHtml(h.motivo || "")}</p>${h.cambios.length ? `<div class="tabla-scroll"><table class="politica-cambios"><thead><tr><th>Regla</th><th>Antes</th><th>Ahora</th></tr></thead><tbody>${h.cambios.map((c) => `<tr><td>${escapeHtml(c.etiqueta)}</td><td>${escapeHtml(c.anterior ?? "—")}</td><td><strong>${escapeHtml(c.nuevo)}</strong></td></tr>`).join("")}</tbody></table></div>` : ""}</article>`).join("")}</section>`;
         const form = destino.querySelector("#politica-form");
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
@@ -198,7 +198,7 @@ export async function renderTransparenciaPublica() {
         document.querySelector("#transparencia-nota").textContent =
             `Reglas vigentes: política v${t.politica_version}${t.politica_fecha ? ` del ${fechaCorta(t.politica_fecha)}` : ""}.`
             + (programas ? ` Programas con más becas aprobadas: ${programas}.` : "")
-            + ` Actualizado: ${fechaCorta(t.actualizado, true)}.`;
+            + ` Actualizado: ${fechaCorta(t.actualizado, true)}`;
     } catch {
         destino.innerHTML = "<p>Las cifras no están disponibles en este momento.</p>";
     }

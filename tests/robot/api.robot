@@ -122,7 +122,12 @@ Student bank details are masked and payments are auditable simulations
     Should Be Equal    ${student_history.json()}[0][estado]    pagado_simulado
     Should Be Equal    ${student_history.json()}[0][historial][0][estado_nuevo]    pagado_simulado
 
-    ${cancelled_payment}=    POST On Session    api    /pagos    json=${payment_payload}    headers=${senior_headers}    expected_status=201
+    # Sprint 10: un solo pago por beca y periodo; el segundo va al mes siguiente.
+    ${next_month}=    Evaluate    (__import__('datetime').date.fromisoformat('${today}').replace(day=1) + __import__('datetime').timedelta(days=32)).isoformat()
+    ${next_payload}=    Create Dictionary    beca_id=${scholarship_id}    monto=125.50    fecha_pago=${next_month}
+    ${repeated}=    POST On Session    api    /pagos    json=${payment_payload}    headers=${senior_headers}    expected_status=422
+    Should Contain    ${repeated.json()}[error]    periodo
+    ${cancelled_payment}=    POST On Session    api    /pagos    json=${next_payload}    headers=${senior_headers}    expected_status=201
     ${cancelled_id}=    Get From Dictionary    ${cancelled_payment.json()}    id
     ${cancelled}=    POST On Session    api    /pagos/${cancelled_id}/cancelar    headers=${senior_headers}    expected_status=200
     Should Be Equal    ${cancelled.json()}[estado]    cancelado

@@ -1,6 +1,6 @@
 // HU-45: revisión de la certificación migratoria (estudiantes con prefijo E).
 import { api } from "./api.js";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, showMessage } from "./ui.js";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, escapeHtml, fechaCorta, showMessage } from "./ui.js";
 
 const ESTADOS = {
     pendiente: "Pendiente de revisión",
@@ -9,7 +9,7 @@ const ESTADOS = {
 };
 
 function fecha(valor) {
-    return valor ? new Date(valor).toLocaleString("es-PA", { dateStyle: "medium", timeStyle: "short" }) : "";
+    return fechaCorta(valor, true);
 }
 
 // --- Panel administrativo -------------------------------------------------

@@ -22,11 +22,26 @@ export function balboas(valor) {
     return "B/. " + numero.toLocaleString("es-PA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// Fechas en hora de Panamá y en formato claro ("28 nov 2026, 2:15 p. m.").
+// - "2026-10-31" (sin hora) es una fecha del calendario: no se mueve de día.
+// - "2026-10-31T19:21:00" (sin zona) viene del servidor en hora universal.
 export function fechaCorta(valor, conHora = false) {
     if (!valor) return "";
-    const fecha = new Date(valor);
-    if (Number.isNaN(fecha.getTime())) return String(valor);
-    return fecha.toLocaleString("es-PA", conHora ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" });
+    const texto = String(valor);
+    let fecha;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
+        const [anio, mes, dia] = texto.split("-").map(Number);
+        fecha = new Date(Date.UTC(anio, mes - 1, dia, 12));
+        conHora = false;
+    } else {
+        const sinZona = /T\d{2}:\d{2}/.test(texto) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(texto);
+        fecha = new Date(sinZona ? `${texto}Z` : texto);
+    }
+    if (Number.isNaN(fecha.getTime())) return texto;
+    return fecha.toLocaleString("es-PA", {
+        day: "numeric", month: "short", year: "numeric", timeZone: "America/Panama",
+        ...(conHora ? { hour: "numeric", minute: "2-digit" } : {}),
+    });
 }
 
 // Las plantillas HTML se piden una vez por pestaña y luego salen de memoria.

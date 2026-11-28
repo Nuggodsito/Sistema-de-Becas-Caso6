@@ -77,6 +77,20 @@ jobs:
         run: python -m robot --outputdir results/robot-ui tests/robot-ui/
       - name: Respaldo y restauración en una base vacía (HU-49)
         run: python tests/verificar_respaldo_ci.py
+      - name: Demo completa - políticas, pagos, duplicados, transparencia (cierre)
+        env:
+          DATABASE_URL: postgresql+psycopg2://robot:robot-ci-only@127.0.0.1:5432/demo-ci
+        run: |
+          python -c "import psycopg2; c = psycopg2.connect('postgresql://robot:robot-ci-only@127.0.0.1:5432/robot-test'); c.autocommit = True; c.cursor().execute('CREATE DATABASE \"demo-ci\"')"
+          python scripts/crear_base_nueva.py --usuarios /tmp/usuarios-ci.txt
+          python scripts/usuarios_prueba.py --usuarios /tmp/usuarios-ci.txt
+          python scripts/demo.py --usuarios /tmp/usuarios-ci.txt
+          python -m flask --app app run --host 127.0.0.1 --port 5001 > flask-demo.log 2>&1 &
+          for intento in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:5001/health; then break; fi
+            sleep 2
+          done
+          python tests/correr_cierre.py http://127.0.0.1:5001 /tmp/usuarios-ci.txt results/robot-demo
       - name: Guardar reportes y capturas
         if: always()
         uses: actions/upload-artifact@v4
@@ -85,6 +99,7 @@ jobs:
           path: |
             results/
             flask.log
+            flask-demo.log
           if-no-files-found: ignore
 
   publicar:

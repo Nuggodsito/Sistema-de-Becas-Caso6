@@ -153,7 +153,7 @@ def guardar_usuarios(ruta, centro, cedula, usuarios):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--csv-dir", type=Path, default=Path("."), help="Carpeta con los CSV de catálogos")
+    parser.add_argument("--csv-dir", type=Path, default=BACKEND_DIR / "db" / "catalogos", help="Carpeta con los CSV de catálogos")
     parser.add_argument("--usuarios", type=Path, required=True, help="Archivo donde guardar los usuarios de prueba")
     parser.add_argument("--solo-usuarios", action="store_true",
                         help="No crear tablas: solo crear o renovar las contraseñas de los usuarios de prueba")

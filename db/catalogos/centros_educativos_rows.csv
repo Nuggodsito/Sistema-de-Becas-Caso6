@@ -1,0 +1,16 @@
+id,nombre,tipo,nivel
+1,Universidad de Panama,publica,universidad
+2,Universidad Tecnologica de Panama,publica,universidad
+3,Universidad Autonoma de Chiriqui,publica,universidad
+4,Universidad Especializada de las Americas,publica,universidad
+5,Universidad Latina de Panama,privada,universidad
+6,Universidad Interamericana de Panama,privada,universidad
+7,Universidad Catolica Santa Maria La Antigua,privada,universidad
+8,Universidad del Istmo,privada,universidad
+9,Colegio Abel Bravo,publica,escuela
+10,Instituto Nacional de Panama,publica,escuela
+11,Colegio Jose Antonio Remon Cantera,publica,escuela
+12,Colegio Isabel Herrera Obaldia,publica,escuela
+13,Colegio Javier,privada,escuela
+14,Colegio San Agustin,privada,escuela
+15,Colegio Episcopal San Cristobal,privada,escuela

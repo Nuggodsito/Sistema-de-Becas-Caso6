@@ -2833,3 +2833,15 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.75; }
     .barra-fila[data-tooltip]:hover::after, .barra-fila[data-tooltip]:focus-visible::after { left: 0; white-space: normal; }
     .politica-monto { flex-wrap: wrap; }
 }
+
+/* Ajustes de revisión visual */
+.paso-detalle { color: #3d4f61; }
+.paso-actual .paso-detalle { color: #8a5a00; }
+.sin-corte { white-space: nowrap; }
+@media (max-width: 760px) {
+    .tabla-pagos thead { display: none; }
+    .tabla-pagos, .tabla-pagos tbody, .tabla-pagos tr, .tabla-pagos td { display: block; width: 100%; }
+    .tabla-pagos tr { padding: 10px 12px; border-bottom: 1px solid #e6edf3; }
+    .tabla-pagos td { border: 0; padding: 3px 0; display: grid; grid-template-columns: 96px 1fr; gap: 8px; white-space: normal; }
+    .tabla-pagos td::before { content: attr(data-etiqueta); font-weight: 700; color: #5b6d7f; font-size: 13px; }
+}
