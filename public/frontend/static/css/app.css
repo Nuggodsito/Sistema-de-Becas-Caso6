@@ -2845,3 +2845,5 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.75; }
     .tabla-pagos td { border: 0; padding: 3px 0; display: grid; grid-template-columns: 96px 1fr; gap: 8px; white-space: normal; }
     .tabla-pagos td::before { content: attr(data-etiqueta); font-weight: 700; color: #5b6d7f; font-size: 13px; }
 }
+
+.payment-create .bank-review-message { grid-column: 1 / -1; max-width: none; }

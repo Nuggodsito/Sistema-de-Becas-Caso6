@@ -180,7 +180,11 @@ def limpiar():
 # --- 2. Creación ------------------------------------------------------------
 
 def preparar_archivo():
-    from storage import save_upload
+    """Sube el PDF de demostración solo si no existe (Supabase no permite sobrescribir)."""
+    from storage import get_storage, save_upload
+
+    if get_storage().read(ARCHIVO_DEMO) is not None:
+        return
 
     contenido = b"%PDF-1.4\n% Documento de demostracion (ficticio)\n"
     save_upload(ARCHIVO_DEMO, FileStorage(stream=io.BytesIO(contenido), filename=ARCHIVO_DEMO,
