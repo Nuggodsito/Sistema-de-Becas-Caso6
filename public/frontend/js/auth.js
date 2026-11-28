@@ -71,6 +71,8 @@ export async function renderRegistroCuenta(app) {
 
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
+        // Sin mensaje viejo en pantalla mientras se procesa el nuevo envío.
+        message.innerHTML = "";
         const data = Object.fromEntries(new FormData(form));
         data.cedula = normalizeStudentIdentifier(data.cedula);
         const identification = analyzeStudentIdentifier(data.cedula);
